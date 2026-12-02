@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.1 — 2026-12-02
+
+- Allow Rent admins to sign in and edit with the admin role alone. Restrict viewer-only sessions to reading rental data.
+
 ## 3.0.0 — 2026-12-02
 
 - Use the shared FX mirror by default for calculations and the FX Rates page. The default FX list API now returns a paginated object and row details use a signed token. Set `FX_BACKEND=legacy` to retain the previous API during migration.

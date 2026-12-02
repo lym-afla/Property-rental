@@ -7,7 +7,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from mozilla_django_oidc.middleware import SessionRefresh
 
-from .oidc import VIEWER_GROUP
+from .oidc import ADMIN_GROUP, has_rent_access
 
 
 AUTHORIZED_GROUPS_SESSION_KEY = "oidc_authorized_groups"
@@ -47,7 +47,7 @@ class AuthorizationAgeMiddleware:
             return self.get_response(request)
 
         groups = request.session.get(AUTHORIZED_GROUPS_SESSION_KEY, ())
-        if VIEWER_GROUP not in groups:
+        if not has_rent_access(groups):
             request.session.flush()
             return JsonResponse({"code": "authorization_required"}, status=403)
 
@@ -69,6 +69,14 @@ class AuthorizationAgeMiddleware:
                 status=403,
             )
 
+        if (
+            request.method not in SAFE_METHODS
+            and ADMIN_GROUP not in groups
+            and request.path not in {
+                "/oidc/logout/", "/api/v1/auth/logout/", "/api/v1/auth/me/"
+            }
+        ):
+            return JsonResponse({"code": "rent_admin_required"}, status=403)
         return self.get_response(request)
 
     @staticmethod

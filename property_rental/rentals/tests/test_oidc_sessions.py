@@ -28,7 +28,7 @@ def _oidc_callback_request(*, code: str):
 
 
 def _authenticate_verified_oidc_callback(
-    request, *, linked_user, sid, subject="person-123"
+    request, *, linked_user, sid, subject="person-123", role=VIEWER
 ):
     payload = {
         "iss": ISSUER,
@@ -40,7 +40,7 @@ def _authenticate_verified_oidc_callback(
     userinfo = {
         "sub": subject,
         "email": f"{subject}@example.com",
-        "groups": [VIEWER],
+        "groups": [role],
     }
     backend = RentalOIDCAuthenticationBackend()
     with patch.object(
@@ -73,12 +73,13 @@ def linked_user(db):
     OIDC_OP_JWKS_ENDPOINT="https://auth.example/jwks/",
     OIDC_CREATE_USER=False,
 )
-def test_verified_id_token_sid_survives_userinfo_and_login_session_rotation(linked_user):
+@pytest.mark.parametrize("role", [VIEWER, "lifeos:app:rent:admin"])
+def test_verified_id_token_sid_survives_userinfo_and_login_session_rotation(linked_user, role):
     """Reading sid from userinfo instead of the verified ID token loses logout binding."""
     request = _oidc_callback_request(code="one")
 
     user = _authenticate_verified_oidc_callback(
-        request, linked_user=linked_user, sid="provider-session-123"
+        request, linked_user=linked_user, sid="provider-session-123", role=role
     )
     assert user == linked_user
 
