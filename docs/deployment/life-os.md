@@ -142,7 +142,7 @@ keys.
 
 Authentik/Life OS is the source of truth for username, first name, last name,
 email, passwords, passkeys, MFA, and application roles. After the base OIDC
-backend validates the callback/userinfo flow and the required viewer group is
+backend validates the callback/userinfo flow and either Rent role is
 present, Rent syncs those mutable profile claims onto the already-linked local
 `User` row. Missing, blank, or malformed optional profile claims do not erase
 existing local values. Unknown users are not created or linked from matching
