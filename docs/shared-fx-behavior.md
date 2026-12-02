@@ -1,7 +1,14 @@
 # Shared FX behavior in Rent
 
-`FX_BACKEND=legacy` remains the default and preserves the existing financial and
-HTTP contracts. Mirror is an explicit opt-in. Business records, native amounts,
+Rent defaults to `FX_BACKEND=mirror`. Set `FX_BASE_URL` to the shared service URL
+and `FX_TOKEN` to the Rent read token. Run
+`uv run python property_rental/manage.py migrate` followed by
+`uv run python property_rental/manage.py sync_fx` against the web app database.
+Schedule sync after each daily publication. Open **FX Rates** at `/fx` to inspect
+a currency pair, date range and rate provenance.
+
+Existing deployments can select `FX_BACKEND=legacy` during reconciliation and
+rollback. Life OS sets the backend independently of the app default. Business records, native amounts,
 lease dates, grace windows, transaction classifications and monetary display
 rounding are unchanged. Mirror does deliberately change the following derived
 financial behavior; these are not all explained by a different provider rate.
@@ -143,12 +150,9 @@ the page dispatches arrays to the retained legacy summary (including as-of and
 inverse display). All nine strict analytics response schemas also accept optional,
 strictly validated mirror metadata; unknown response fields still fail validation.
 
-This is an opt-in extension under `FX_BACKEND=mirror`, introduced in the same
-unmerged feature as the mirror backend. Existing default/legacy API clients and
-data remain compatible. Version **2.6.0** introduces the mirror, sync command and browsing as new
-features in a mode that has not been cut over.
-Clients opting into mirror must consume the documented envelope. Changelog
-entries describe both mirror calculations and browsing under that version.
+Rent 2.6.0 introduced shared rates as an opt-in. From 3.0.0, clients using
+the default settings receive the paginated envelope. Deployments with clients
+that require the original array can set `FX_BACKEND=legacy` while migrating.
 
 ## Read-only boundary audit
 
