@@ -27,6 +27,12 @@ OIDC_SESSION_SID_KEY = "oidc_session_sid"
 _VERIFIED_ID_TOKEN_SID_ATTR = "_rent_verified_id_token_sid"
 
 
+def has_rent_access(groups):
+    return isinstance(groups, (list, tuple, set, frozenset)) and (
+        ADMIN_GROUP in groups or VIEWER_GROUP in groups
+    )
+
+
 def _identity_claims(claims):
     return settings.OIDC_ISSUER, claims.get("sub")
 
@@ -58,7 +64,7 @@ class RentalOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             mark_session_authorized(request, groups)
             if (
                 user is not None
-                and VIEWER_GROUP in groups
+                and has_rent_access(groups)
                 and self._validated_session_claims
             ):
                 issuer, subject, sid = self._validated_session_claims
@@ -90,8 +96,7 @@ class RentalOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         verified = bool(
             issuer == settings.OIDC_ISSUER
             and subject
-            and isinstance(groups, (list, tuple, set, frozenset))
-            and VIEWER_GROUP in groups
+            and has_rent_access(groups)
         )
         if verified:
             request = getattr(self, "request", None)
@@ -145,7 +150,7 @@ class RentalOIDCAuthenticationBackend(OIDCAuthenticationBackend):
 
 def mark_session_authorized(request, groups: Collection[str]) -> None:
     """Record renewed authorization without retaining provider tokens."""
-    if VIEWER_GROUP not in groups:
+    if not has_rent_access(groups):
         request.session.flush()
         return
     request.session["oidc_authorized_groups"] = sorted(set(groups))

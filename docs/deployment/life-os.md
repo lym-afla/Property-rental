@@ -168,13 +168,11 @@ separately configured and validated for that specific purpose.
 
 Group claims are authorization, not identity. The app initially requires:
 
-- `lifeos:app:rent:viewer` for application access.
-- `lifeos:app:rent:admin` for Django admin access if the admin remains enabled.
-  This role does not yet exist in the Life OS catalogue; Life OS must add and
-  provision it before admin access can work.
+- `lifeos:app:rent:viewer` grants read access to rental data.
+- `lifeos:app:rent:admin` grants read and write access within existing ownership
+  permissions. Django administration also requires local staff permissions.
 
-On login and renewed OIDC callback, the app validates that
-`lifeos:app:rent:viewer` is present. Loss of the viewer group clears the local
+Either role authorizes login and renewal. Losing both roles clears the local
 session and denies access.
 
 The session stores a `last_authorized_at` timestamp. Application middleware

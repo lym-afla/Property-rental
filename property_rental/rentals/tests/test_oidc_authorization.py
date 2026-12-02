@@ -81,7 +81,7 @@ def clear_mutations(settings):
 def test_fresh_authorization_reaches_protected_view():
     user = User.objects.create_user("fresh")
     client = Client()
-    authorize(client, user, age_seconds=299)
+    authorize(client, user, age_seconds=299, groups=(ADMIN_GROUP,))
 
     assert client.post("/protected/").status_code == 200
     assert mutations == ["POST"]
@@ -152,10 +152,20 @@ def test_expired_xhr_get_uses_session_refresh_response():
 
 @pytest.mark.django_db
 @override_settings(ROOT_URLCONF=__name__, MIDDLEWARE=AUTH_MIDDLEWARE)
-def test_missing_viewer_group_clears_session_and_denies_access():
+def test_viewer_reads_but_cannot_edit():
+    client = Client()
+    authorize(client, User.objects.create_user("viewer"))
+    assert client.get("/protected/").status_code == 200
+    assert client.post("/protected/").status_code == 403
+    assert mutations == []
+
+
+@pytest.mark.django_db
+@override_settings(ROOT_URLCONF=__name__, MIDDLEWARE=AUTH_MIDDLEWARE)
+def test_missing_rent_role_clears_session_and_denies_access():
     user = User.objects.create_user("revoked")
     client = Client()
-    authorize(client, user, groups=(ADMIN_GROUP,))
+    authorize(client, user, groups=("lifeos:app:portfolio:admin",))
 
     response = client.get("/protected/")
 

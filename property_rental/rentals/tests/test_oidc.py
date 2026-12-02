@@ -71,10 +71,11 @@ def test_claims_without_viewer_group_are_denied(backend):
         assert not backend.verify_claims({"iss": ISSUER, "sub": "abc", "groups": []})
 
 
-def test_claims_use_configured_issuer_and_require_userinfo_subject(backend):
+@pytest.mark.parametrize("role", [VIEWER, "lifeos:app:rent:admin"])
+def test_claims_use_configured_issuer_and_require_userinfo_subject(backend, role):
     with patch("mozilla_django_oidc.auth.OIDCAuthenticationBackend.verify_claims", return_value=True):
         assert not backend.verify_claims({"iss": ISSUER, "groups": [VIEWER]})
-        assert backend.verify_claims({"sub": "abc", "groups": [VIEWER]})
+        assert backend.verify_claims({"sub": "abc", "groups": [role]})
 
 
 @pytest.mark.django_db
