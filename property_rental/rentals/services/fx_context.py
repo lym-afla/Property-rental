@@ -11,7 +11,7 @@ _selection = ContextVar('fx_calculation_selection', default=None)
 
 def backend():
     selected = _selection.get()
-    return selected[0] if selected else getattr(settings, 'FX_BACKEND', 'legacy')
+    return selected[0] if selected else settings.FX_BACKEND
 
 
 def behavior(name):

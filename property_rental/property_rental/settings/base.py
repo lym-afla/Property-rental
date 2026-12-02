@@ -231,8 +231,7 @@ LOGGING = {
     },
 }
 
-# Shared FX reads are opt-in until the mirror cutover.
-FX_BACKEND = os.environ.get('FX_BACKEND', 'legacy')
+FX_BACKEND = os.environ.get('FX_BACKEND', 'mirror')
 if FX_BACKEND not in {'legacy', 'mirror'}:
     raise ValueError('FX_BACKEND must be legacy or mirror')
 FX_BASE_URL = os.environ.get('FX_BASE_URL', '')
