@@ -283,21 +283,6 @@ export function TransactionsPage() {
           >
             <Trash2 className="h-4 w-4" />
           </Button>
-          {!row.original.deposit_movement && ['rent', 'cost_reimbursement'].includes(row.original.category) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              title="Convert to security deposit"
-              aria-label={`Convert transaction ${row.original.id} to security deposit`}
-              onClick={(event) => {
-                event.stopPropagation()
-                setReceipt(row.original)
-                setDepositTenant(row.original.tenant)
-              }}
-            >
-              <Vault className="h-4 w-4" />
-            </Button>
-          )}
         </div>
       ),
     },
@@ -460,7 +445,21 @@ export function TransactionsPage() {
           title="Transaction"
           mode="edit"
         >
-            <TransactionForm
+          {!editTarget.deposit_movement && ['rent', 'cost_reimbursement'].includes(editTarget.category) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setReceipt(editTarget)
+                setDepositTenant(editTarget.tenant)
+                setEditTarget(null)
+              }}
+            >
+              <Vault className="h-4 w-4" />
+              Convert to security deposit
+            </Button>
+          )}
+          <TransactionForm
             loans={loansQuery.data ?? []}
               properties={propertiesQuery.data ?? []}
               tenants={tenantsQuery.data ?? []}

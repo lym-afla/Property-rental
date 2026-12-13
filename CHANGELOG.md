@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.1 — 2026-12-13
+
+- Move deposit conversion into Edit transaction to preserve the transaction table layout.
+
 ## 3.1.0 — 2026-12-13
 
 - Record opening security deposit balances without cash or income and export dated balances to Wealth.

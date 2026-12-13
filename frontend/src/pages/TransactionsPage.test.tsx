@@ -269,7 +269,8 @@ it('confirms the tenant before converting an unassigned receipt', async () => {
     }),
   )
   renderPage()
-  await user.click(await screen.findByRole('button', { name: /Convert transaction 1/ }))
+  await user.click(await screen.findByRole('button', { name: 'Edit transaction 1' }))
+  await user.click(screen.getByRole('button', { name: 'Convert to security deposit' }))
   const dialog = within(screen.getByRole('dialog'))
   const confirm = dialog.getByRole('button', { name: 'Convert receipt' })
   expect(confirm).toBeDisabled()
