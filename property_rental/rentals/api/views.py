@@ -49,6 +49,7 @@ from rest_framework.response import Response
 
 from rentals.services.deposits import (
     DepositRuleError,
+    convert_transaction,
     create_movement,
     delete_movement,
     deposit_held,
@@ -564,6 +565,21 @@ class TransactionViewSet(viewsets.ModelViewSet):
     serializer_class = TransactionSerializer
     permission_classes = _OWNER_PERMS
 
+    @action(detail=True, methods=["post"], url_path="convert-to-deposit")
+    def convert_to_deposit(self, request, pk=None):
+        tx = self.get_object()
+        tenant = Tenant.objects.filter(
+            pk=_int_param(request.data, "tenant"), property=tx.property,
+            property__owned_by__user=request.user,
+        ).first()
+        if not tenant:
+            raise ValidationError({"tenant": "Choose a tenant on this property."})
+        try:
+            movement = convert_transaction(tenant, tx)
+        except DepositRuleError as exc:
+            raise ValidationError({exc.field: [exc.message]})
+        return Response(DepositMovementSerializer(movement).data, status=201)
+
     # Fields that a deposit-linked transaction may not change directly; the
     # security deposit movement is the source of truth for them.
     _DEPOSIT_GUARDED_FIELDS = ("date", "amount", "category", "currency", "tenant", "property")
@@ -867,7 +883,7 @@ def _int_param(query_params, name):
         return None
     try:
         return int(raw)
-    except ValueError:
+    except (ValueError, TypeError):
         raise ValidationError({name: "Must be an integer id."})
 
 

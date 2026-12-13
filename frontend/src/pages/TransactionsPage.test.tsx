@@ -257,3 +257,23 @@ describe('TransactionsPage', () => {
     })
   })
 })
+
+it('confirms the tenant before converting an unassigned receipt', async () => {
+  const user = userEvent.setup()
+  let body: unknown
+  server.use(
+    http.get('/api/v1/transactions/', () => HttpResponse.json([{ ...fixtureTransactionIncome, tenant: null }])),
+    http.post('/api/v1/transactions/1/convert-to-deposit/', async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json({}, { status: 201 })
+    }),
+  )
+  renderPage()
+  await user.click(await screen.findByRole('button', { name: /Convert transaction 1/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  const confirm = dialog.getByRole('button', { name: 'Convert receipt' })
+  expect(confirm).toBeDisabled()
+  await user.selectOptions(dialog.getByRole('combobox'), '1')
+  await user.click(confirm)
+  await waitFor(() => expect(body).toEqual({ tenant: 1 }))
+})

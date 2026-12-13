@@ -352,3 +352,12 @@ def test_movements_for_user_is_owner_scoped(tenant, sample_property, landlord_us
     assert ids(movements_for_user(landlord_user, tenant_id=tenant.id)) == {mine_a.pk, mine_a2.pk}
     assert ids(movements_for_user(landlord_user, start=D("2025-02-01"), end=D("2025-05-01"))) == {mine_b.pk}
     assert ids(movements_for_user(landlord_user, start=D("2025-01-01"), end=D("2025-01-01"))) == {mine_a.pk}
+
+
+def test_opening_unique_and_first(tenant):
+    out(tenant, "opening", "100", "2025-01-01")
+    with pytest.raises(DepositRuleError, match="Only one"):
+        out(tenant, "opening", "100", "2025-01-01")
+    with pytest.raises(DepositRuleError, match="come first"):
+        rcv(tenant, "50", "2024-12-31")
+    assert deposit_held(tenant=tenant, as_of=D("2025-01-01")) == {"GBP": Decimal("100")}

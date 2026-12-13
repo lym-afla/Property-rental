@@ -4,7 +4,7 @@
 // `/api/v1/deposit-movements/`). Field names mirror
 // `DepositMovementSerializer`.
 //
-// - `kind` is Received / Returned / Applied. Only Applied shows "Applies to"
+// - `kind` is Opening balance / Received / Returned / Applied. Only Applied shows "Applies to"
 //   and "Transaction"; for the other kinds both are submitted as `null`.
 // - `currency` is read-only when the tenant already holds a deposit in a
 //   currency (`lockedCurrency`), a select of the supported currencies otherwise.
@@ -44,6 +44,7 @@ import type { Transaction } from '@/types/transaction'
 export type DepositMovementInput = Omit<DepositMovement, 'id' | 'owns_transaction'>
 
 const KIND_OPTIONS = [
+  { value: 'opening', label: 'Opening balance' },
   { value: 'received', label: 'Received' },
   { value: 'returned', label: 'Returned' },
   { value: 'applied', label: 'Applied' },
@@ -59,7 +60,7 @@ const NEW_TRANSACTION = 'new'
 const schema = z
   .object({
     date: z.string().min(1, 'Required'),
-    kind: z.enum(['received', 'returned', 'applied']),
+    kind: z.enum(['opening', 'received', 'returned', 'applied']),
     amount: z.string().min(1, 'Required'),
     currency: z.string().min(1, 'Required'),
     applied_to: z.enum(['rent', 'cost_reimbursement']).nullable(),
@@ -224,6 +225,12 @@ export function DepositMovementForm({
             )}
           />
         </div>
+
+        {kind === 'opening' && (
+          <p className="text-sm text-muted-foreground">
+            Enter the deposit already held on this date. This adds no cash or income.
+          </p>
+        )}
 
         <div className="grid grid-cols-2 gap-4">
           <FormField

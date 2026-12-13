@@ -81,6 +81,8 @@ describe('DepositMovementForm', () => {
     expect(screen.getByRole('combobox', { name: 'Transaction' })).toBeInTheDocument()
 
     await choose(user, 'Kind', 'Returned')
+    await choose(user, 'Kind', 'Opening balance')
+    expect(screen.getByText(/adds no cash or income/)).toBeInTheDocument()
     expect(screen.queryByText('Applies to')).not.toBeInTheDocument()
   })
 

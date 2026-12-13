@@ -33,6 +33,8 @@ Valuation and debt observations can be recorded independently. The export carrie
 
 Costs are exported as positive `cost` amounts; reimbursements are positive `cost_reimbursement`. Loan interest and principal have distinct types and loan IDs. Security-deposit receipts become `deposit_in`; returns become `deposit_out`. An application becomes a `deposit_out` plus its existing linked rent/reimbursement transaction, once. These offset on the bank side and release the deposit liability without inventing a second cash receipt. An invalid or missing application link stops the export. Deposits are also exported as one property-level balance at the snapshot date.
 
+An opening security deposit is a balance already held, with no cash flow. Enter it first on the tenant page. The export adds a property-wide closing balance on each opening date before the snapshot date. To correct a receipt, use **Convert to security deposit** on the Transactions page. Select the matching tenant for unassigned receipts. The conversion stores the original transaction details on the movement and reuses the original transaction ID for the exported deposit. Before adopting the source in a previously adjusted book, retire any manual journals for the same application in the same import transaction. Keep unrelated reviewed exclusions and corrections.
+
 Migration-created loan lenders are `UNKNOWN — fill in`. The command lists their loan/property IDs, without tenant information. This is a reminder to replace placeholders with the actual lender; rates, payment history and other unknown facts are never inferred. The export does not change them.
 
 ## Mortgage product history

@@ -74,3 +74,15 @@ export function useDeleteDepositMovement() {
     onSuccess: invalidate,
   })
 }
+
+export function useConvertToDeposit() {
+  const invalidate = useInvalidateDepositCascade()
+  return useMutation({
+    mutationFn: ({ id, tenant }: { id: number; tenant: number }) =>
+      apiFetch<DepositMovement>(`/transactions/${id}/convert-to-deposit/`, {
+        method: 'POST',
+        body: { tenant },
+      }),
+    onSuccess: invalidate,
+  })
+}

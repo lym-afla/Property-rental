@@ -24,6 +24,7 @@ INCOME_CATEGORIES = (
 )
 
 DEPOSIT_MOVEMENT_KINDS = (
+    ("opening", "Opening balance"),
     ("received", "Received"),
     ("returned", "Returned"),
     ("applied", "Applied"),

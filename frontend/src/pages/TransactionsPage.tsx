@@ -27,7 +27,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { type ColumnDef } from '@tanstack/react-table'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Vault, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -37,6 +37,7 @@ import {
   useDeleteTransaction,
 } from '@/api/transactions'
 import { apiErrorMessage } from '@/api/client'
+import { useConvertToDeposit } from '@/api/deposits'
 import { useProperties } from '@/api/properties'
 import { useLoans } from '@/api/loans'
 import { useTenants } from '@/api/tenants'
@@ -150,6 +151,9 @@ export function TransactionsPage() {
   // Edit target: when set, the edit dialog renders with this transaction's
   // values pre-filled. Cleared on dialog close.
   const [editTarget, setEditTarget] = useState<Transaction | null>(null)
+  const convert = useConvertToDeposit()
+  const [receipt, setReceipt] = useState<Transaction | null>(null)
+  const [depositTenant, setDepositTenant] = useState<number | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null)
 
   // Build lookup maps for the property/tenant display columns.
@@ -279,6 +283,21 @@ export function TransactionsPage() {
           >
             <Trash2 className="h-4 w-4" />
           </Button>
+          {!row.original.deposit_movement && ['rent', 'cost_reimbursement'].includes(row.original.category) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Convert to security deposit"
+              aria-label={`Convert transaction ${row.original.id} to security deposit`}
+              onClick={(event) => {
+                event.stopPropagation()
+                setReceipt(row.original)
+                setDepositTenant(row.original.tenant)
+              }}
+            >
+              <Vault className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       ),
     },
@@ -473,6 +492,45 @@ export function TransactionsPage() {
             }
             isSubmitting={updateTransaction.isPending}
           />
+        </EntityFormDialog>
+      )}
+
+      {receipt && (
+        <EntityFormDialog
+          open
+          onOpenChange={(open) => { if (!open) setReceipt(null) }}
+          title="Convert to security deposit"
+          description={`Replace ${transactionCategoryLabel(receipt.category)} of ${formatCurrency(Number(receipt.amount), receipt.currency)} on ${formatDate(receipt.date)} with a deposit receipt. Cash stays the same. This removes the amount from profit and may increase rent owed.`}
+        >
+          <label className="grid gap-2 text-sm">
+            Tenant
+            <select
+              className="rounded-md border bg-background p-2"
+              value={depositTenant ?? ''}
+              disabled={receipt.tenant !== null}
+              onChange={(event) => setDepositTenant(Number(event.target.value) || null)}
+            >
+              <option value="">Select tenant</option>
+              {tenantsQuery.data?.filter(t => t.property === receipt.property).map(t => (
+                <option key={t.id} value={t.id}>{t.first_name} {t.last_name} · {formatDate(t.lease_start)}</option>
+              ))}
+            </select>
+          </label>
+          <Button
+            disabled={!depositTenant || convert.isPending}
+            onClick={() => {
+              if (!depositTenant) return
+              convert.mutate({ id: receipt.id, tenant: depositTenant }, {
+                onSuccess: () => {
+                  toast.success('Converted to security deposit')
+                  setReceipt(null)
+                },
+                onError: (error) => toast.error(apiErrorMessage(error, 'Could not convert receipt')),
+              })
+            }}
+          >
+            Convert receipt
+          </Button>
         </EntityFormDialog>
       )}
 

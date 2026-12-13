@@ -292,3 +292,14 @@ def test_rent_performance_counts_application_as_received(landlord_user):
     assert june["period_start"] == D("2025-06-01")
     assert june["received"] == 1000.0
     assert june["cumulative_arrears"] == 0.0
+
+
+def test_opening_has_no_cash_and_application_nets_to_zero(landlord_user, tenant):
+    filters = filters_for("2025-01-01", "2025-02-28")
+    before = portfolio_cash_flow(landlord_user, filters).points
+    move(tenant, "opening", "65000", "2025-01-01")
+    assert portfolio_cash_flow(landlord_user, filters).points == before
+    move(tenant, "applied", "65000", "2025-02-01", applied_to="rent")
+    result = portfolio_cash_flow(landlord_user, filters).points
+    assert result[1]["net_income"] == 65000
+    assert result[1]["net_cash_flow"] == 0

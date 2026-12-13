@@ -49,6 +49,7 @@ import type { DepositKind, DepositMovement } from '@/types/deposit'
 import type { Transaction } from '@/types/transaction'
 
 const KIND_LABEL: Record<DepositKind, string> = {
+  opening: 'Opening balance',
   received: 'Received',
   returned: 'Returned',
   applied: 'Applied',

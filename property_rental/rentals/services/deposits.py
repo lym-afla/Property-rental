@@ -26,7 +26,7 @@ class DepositRuleError(Exception):
 
 
 def _replay_key(m):
-    return (m.date, 0 if m.kind == "received" else 1, m.id or 0)
+    return (m.date, 0 if m.kind in ("received", "opening") else 1, m.id or 0)
 
 
 # --- validation -----------------------------------------------------------
@@ -56,6 +56,11 @@ def _check_currency(movements):
 
 def _check_no_overdraw(movements):
     """Rule 2: replayed running balance never goes below zero."""
+    openings = [m for m in movements if m.kind == "opening"]
+    if len(openings) > 1:
+        raise DepositRuleError("kind", "Only one opening balance is allowed per tenant.")
+    if openings and any(m.date < openings[0].date for m in movements):
+        raise DepositRuleError("date", "The opening balance must come first.")
     balance = Decimal("0")
     for m in sorted(movements, key=_replay_key):
         balance += deposit_signed_amount(m.kind, m.amount)
@@ -116,6 +121,32 @@ def create_movement(tenant, *, date, kind, currency, amount, applied_to=None, tr
         return movement
 
 
+@db_transaction.atomic
+def convert_transaction(tenant, transaction):
+    """Replace one receipt under the same tenant lock used for applications."""
+    tenant = _lock_tenant(tenant)
+    tx = Transaction.objects.select_for_update().filter(pk=transaction.pk).first()
+    if not tx or tx.property_id != tenant.property_id or tx.tenant_id not in (None, tenant.pk):
+        raise DepositRuleError("tenant", "Choose the matching tenant on this property.")
+    if tx.category not in DEPOSIT_APPLICATION_CATEGORIES or tx.loan_id or not tx.currency:
+        raise DepositRuleError("transaction", "Choose rent or a cost reimbursement with a currency.")
+    if DepositMovement.objects.filter(transaction=tx).exists():
+        raise DepositRuleError("transaction", "This transaction is already funded by a deposit.")
+    movement = create_movement(
+        tenant, date=tx.date, kind="received", currency=tx.currency,
+        amount=tx.amount, comment=tx.comment,
+    )
+    movement.converted_from = {
+        "id": tx.pk, "tenant": tx.tenant_id, "property": tx.property_id,
+        "category": tx.category, "period": tx.period, "date": tx.date.isoformat(),
+        "currency": tx.currency, "amount": str(tx.amount), "comment": tx.comment,
+        "created_at": tx.created_at.isoformat(), "updated_at": tx.updated_at.isoformat(),
+    }
+    movement.save(update_fields=["converted_from"])
+    tx.delete()
+    return movement
+
+
 def update_movement(movement, **fields):
     unknown = set(fields) - _UPDATABLE
     if unknown:
@@ -126,6 +157,8 @@ def update_movement(movement, **fields):
     with db_transaction.atomic():
         tenant = _lock_tenant(movement.tenant)
         current = DepositMovement.objects.select_related("transaction").get(pk=movement.pk)
+        if current.converted_from and fields.get("kind", current.kind) != current.kind:
+            raise DepositRuleError("kind", "A converted receipt must stay a receipt.")
         candidate = copy.copy(current)
         for name, value in fields.items():
             setattr(candidate, name, value)

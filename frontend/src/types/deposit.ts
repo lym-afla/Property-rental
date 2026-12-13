@@ -1,7 +1,7 @@
 // Mirrors `DepositMovementSerializer` in
 // `property_rental/rentals/api/serializers.py`. Field names MUST match the
 // serializer exactly (snake_case preserved on purpose).
-export type DepositKind = 'received' | 'returned' | 'applied'
+export type DepositKind = 'opening' | 'received' | 'returned' | 'applied'
 export type DepositAppliedTo = 'rent' | 'cost_reimbursement'
 
 export type DepositMovement = {

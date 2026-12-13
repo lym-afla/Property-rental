@@ -31,7 +31,7 @@ def _scoped_deposit_movements(user, filters):
         start=filters.start,
         end=filters.end,
         property_ids=filters.property_ids,
-    )
+    ).exclude(kind="opening")
 
 
 def _signed_deposit_amounts(user, filters, transactions):

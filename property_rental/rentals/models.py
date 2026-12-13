@@ -562,6 +562,8 @@ class DepositMovement(TimestampedModel):
         on_delete=models.RESTRICT,
         related_name='deposit_movement',
     )
+    # Original receipt retained for audit and stable Wealth fact identity.
+    converted_from = models.JSONField(null=True, editable=False)
     owns_transaction = models.BooleanField(default=False)
     comment = models.TextField(max_length=250, blank=True, null=True)
 

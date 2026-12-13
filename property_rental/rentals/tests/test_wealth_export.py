@@ -184,3 +184,33 @@ def test_invalid_property_currency_is_rejected_before_writing(source):
     Property.objects.filter(pk=prop.pk).update(currency="gbp")
     with pytest.raises(WealthExportError, match="currency"):
         export(source)
+
+
+def test_opening_and_converted_receipts_export_once(source):
+    from rentals.tests.shared_fx_helpers import seed_anchors
+    for month in (1, 2, 3):
+        day = date(2024, month, 1)
+        seed_anchors(day, {"GBP": "0.8"}, observation_dates={"GBP": day})
+    from rentals.services.deposits import create_movement, convert_transaction
+    _, prop, _ = source
+    old = TenantFactory(property=prop, lease_start=date(2024, 1, 1))
+    new = TenantFactory(property=prop, lease_start=date(2024, 3, 1))
+    for tenant in (old, new):
+        LeaseRentFactory(tenant=tenant, date_rent_set=tenant.lease_start, rent=650, currency="GBP")
+    create_movement(old, kind="opening", amount=Decimal("650"), currency="GBP", date=old.lease_start)
+    rent = TransactionFactory(property=prop, tenant=old, category="rent", currency="GBP",
+                              date=date(2024, 2, 1), amount=Decimal("650"))
+    create_movement(old, kind="applied", amount=rent.amount, currency="GBP", date=rent.date,
+                    transaction=rent, applied_to="rent")
+    ids = []
+    for day in (1, 10):
+        tx = TransactionFactory(property=prop, tenant=new, category="cost_reimbursement",
+                                currency="GBP", amount=Decimal("425"), date=date(2024, 3, day))
+        ids.append(f"transaction:{tx.pk}")
+        convert_transaction(new, tx)
+    data = export(source)
+    assert [(d["as_of"], d["amount"]) for d in data["deposits"]] == [
+        ("2024-01-01", "650.00"), ("2024-03-15", "850.00"),
+    ]
+    assert [t["type"] for t in data["transactions"]] == ["rent", "deposit_out", "deposit_in", "deposit_in"]
+    assert [t["id"] for t in data["transactions"][-2:]] == ids

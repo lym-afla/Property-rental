@@ -137,10 +137,11 @@ def build_wealth_export(*, subject, issuer=None, as_of=None):
                 raise WealthExportError(f"Property {prop.pk}: lease rent currency must match property currency")
         movements = list(DepositMovement.objects.filter(tenant__property=prop).select_related("transaction").order_by("date", "pk"))
         held = Decimal("0")
+        opening_dates = {m.date for m in movements if m.kind == "opening" and m.date < as_of}
         for movement in movements:
             if movement.currency != prop.currency:
                 raise WealthExportError(f"Deposit movement {movement.pk}: currency must match property currency")
-            if movement.kind not in {"received", "returned", "applied"}:
+            if movement.kind not in {"opening", "received", "returned", "applied"}:
                 raise WealthExportError(f"Deposit movement {movement.pk}: unsupported kind")
             amount = _amount(movement.amount, f"Deposit movement {movement.pk}")
             if movement.kind == "applied":
@@ -149,13 +150,27 @@ def build_wealth_export(*, subject, issuer=None, as_of=None):
                         or linked.category != movement.applied_to or linked.date != movement.date
                         or linked.currency != movement.currency or linked.amount < movement.amount):
                     raise WealthExportError(f"Deposit movement {movement.pk}: invalid applied transaction")
+            if movement.date <= as_of:
+                held += deposit_signed_amount(movement.kind, movement.amount)
+            if movement.kind == "opening":
+                continue
+            identifier = f"deposit:{movement.pk}"
+            if movement.converted_from:
+                identifier = f"transaction:{movement.converted_from['id']}"
             payload["transactions"].append(_fact(
-                f"deposit:{movement.pk}", movement.updated_at, property_id=str(prop.pk), date=movement.date.isoformat(),
+                identifier, movement.updated_at, property_id=str(prop.pk), date=movement.date.isoformat(),
                 amount=amount, currency=movement.currency,
                 type="deposit_in" if movement.kind == "received" else "deposit_out", loan_id=None,
             ))
-            if movement.date <= as_of:
-                held += deposit_signed_amount(movement.kind, movement.amount)
+        # Wealth observations are property-wide end-of-day balances. Include
+        # other tenants and same-day cash movements exactly once.
+        for on in sorted(opening_dates):
+            rows = [m for m in movements if m.date <= on]
+            balance = sum(deposit_signed_amount(m.kind, m.amount) for m in rows)
+            payload["deposits"].append(_fact(
+                f"deposits:{prop.pk}:{on.isoformat()}", _latest_timestamp(*rows),
+                property_id=str(prop.pk), as_of=on.isoformat(), amount=_amount(balance, "deposits"),
+            ))
         arrears = sum((max(-tenant.debt(as_of), Decimal("0")) for tenant in tenants), Decimal("0"))
         dependencies = [prop, *tenants, *lease_rows, *transactions, *movements]
         for collection, balance in (("arrears", arrears), ("deposits", held)):

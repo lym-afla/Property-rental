@@ -427,3 +427,28 @@ def test_lease_rent_detail_is_owner_scoped(auth_client, tenant, other_landlord_u
     other = Client()
     other.force_login(other_landlord_user)
     assert other.get(url).status_code == 404
+
+
+@pytest.mark.django_db
+def test_conversion_preserves_receipt_and_cannot_repeat(auth_client, tenant):
+    tx = TransactionFactory(property=tenant.property, tenant=None, category="cost_reimbursement",
+                            amount=Decimal("42500"), comment="First half", currency="USD")
+    url = f"/api/v1/transactions/{tx.pk}/convert-to-deposit/"
+    assert auth_client.post(url, {"tenant": TenantFactory().pk}).status_code == 400
+    assert Transaction.objects.filter(pk=tx.pk).exists()
+    response = auth_client.post(url, {"tenant": tenant.pk})
+    assert response.status_code == 201
+    movement = tenant.deposit_movements.get()
+    assert movement.kind == "received"
+    assert movement.amount == tx.amount and movement.comment == tx.comment
+    assert movement.converted_from["id"] == tx.pk
+    assert movement.converted_from["category"] == tx.category
+    assert not Transaction.objects.filter(pk=tx.pk).exists()
+    assert auth_client.post(url, {"tenant": tenant.pk}).status_code == 404
+
+
+@pytest.mark.django_db
+def test_no_conversion_of_applied_rent(auth_client, tenant, applied_movement):
+    url = f"/api/v1/transactions/{applied_movement.transaction_id}/convert-to-deposit/"
+    assert auth_client.post(url, {"tenant": tenant.pk}).status_code == 400
+    assert tenant.deposit_movements.count() == 2

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.0 — 2026-12-13
+
+- Record opening security deposit balances without cash or income and export dated balances to Wealth.
+- Convert rent and reimbursements into tenant deposits while preserving the original receipt and Wealth ID.
+
 ## 3.0.1 — 2026-12-02
 
 - Allow Rent admins to sign in and edit with the admin role alone. Restrict viewer-only sessions to reading rental data.

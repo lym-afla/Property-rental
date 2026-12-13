@@ -65,10 +65,10 @@ def deposit_signed_amount(kind: str, amount: Decimal) -> Decimal:
     """Signed effect of a deposit movement on the deposit liability.
 
     Balance-sheet only: deposits are not transactions and never reach
-    ``category_kind()``. received raises the liability; returned and applied
+    ``category_kind()``. received or opening raises the liability; returned and applied
     lower it.
     """
-    if kind == "received":
+    if kind in ("received", "opening"):
         return amount
     if kind in ("returned", "applied"):
         return -amount
