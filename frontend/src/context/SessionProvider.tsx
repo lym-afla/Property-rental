@@ -62,8 +62,12 @@ export function SessionProvider({
     apiFetch('/auth/csrf/').catch(() => { /* cookie will retry on next mutation */ })
   }, [])
 
+  // A background recheck of a known user (window focus, remount) must not
+  // count as loading: ProtectedRoute would swap the page for a skeleton and
+  // remount it, losing scroll and page state. A revoked session still ends
+  // the page when the recheck returns no user.
   return (
-    <SessionContext.Provider value={{ user: user ?? null, isLoading: isLoading || isFetching }}>
+    <SessionContext.Provider value={{ user: user ?? null, isLoading: isLoading || (isFetching && !user) }}>
       {children}
     </SessionContext.Provider>
   )
