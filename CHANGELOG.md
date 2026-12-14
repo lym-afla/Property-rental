@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.2 — 2026-12-14
+
+- Keep the current page, scroll position and page state when returning to the Rent tab instead of reloading it while the session is rechecked.
+
 ## 3.1.1 — 2026-12-13
 
 - Move deposit conversion into Edit transaction to preserve the transaction table layout.
