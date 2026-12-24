@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.3 — 2026-12-23
+
+- Add `import_property_history` to import a past property with its loans, tenants, valuations and transactions from one JSON file.
+
 ## 3.1.2 — 2026-12-14
 
 - Keep the current page, scroll position and page state when returning to the Rent tab instead of reloading it while the session is rechecked.

@@ -69,6 +69,15 @@ npm run build
 
 Track lenders, mortgage interest/principal and dated debt balances from each property’s Loans and Valuations tabs. See [the Wealth export guide](docs/wealth-export.md) for history CSV imports, reconciliation, and read-only v1.1 exports.
 
+### Importing a past property
+
+To add a property that was already bought, let and sold, describe it in one JSON file (property, loans with products and capitalised fees, tenants, valuations and transactions) and import it. The format is documented at the top of `property_rental/rentals/management/commands/import_property_history.py`. Every row is validated before anything is written, and a property with the same name for that landlord stops the import.
+
+```sh
+uv run python property_rental/manage.py import_property_history --file /path/history.json --landlord <username> --dry-run
+uv run python property_rental/manage.py import_property_history --file /path/history.json --landlord <username>
+```
+
 ### Production container and Life OS handoff
 
 The application is prepared for Life OS deployment at `https://rent.linik.ru`.
