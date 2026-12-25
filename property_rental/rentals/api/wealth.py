@@ -1,4 +1,4 @@
-"""Owner downloads and explicitly delegated Wealth v1.3 snapshots."""
+"""Owner downloads and explicitly delegated Wealth snapshots."""
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -68,7 +68,7 @@ class WealthDownload(APIView):
     def get(self, request, version):
         subject = request.headers.get("X-Subject-Id")
         if isinstance(request.user, WealthService):
-            if version != "v1.3" or not subject or subject not in settings.WEALTH_EXPORT_ALLOWED_SUBJECTS:
+            if version not in ("v1.3", "v1.4") or not subject or subject not in settings.WEALTH_EXPORT_ALLOWED_SUBJECTS:
                 raise PermissionDenied("Service access denied.")
             identity = OIDCIdentity.objects.filter(
                 issuer=settings.OIDC_ISSUER, subject=subject, user__is_active=True,

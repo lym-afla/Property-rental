@@ -63,7 +63,8 @@ def owner(subject, issuer=OWNER_ISSUER):
     return user, prop
 
 
-def test_machine_download_uses_rent_issuer_and_requested_owner_only(client, token, settings):
+@pytest.mark.parametrize("version", ["v1.3", "v1.4"])
+def test_machine_download_uses_rent_issuer_and_requested_owner_only(client, token, settings, version):
     settings.LOCAL_PASSWORD_AUTH_ENABLED = False
     settings.OIDC_CALLBACK_URL = "http://testserver/oidc/callback/"
     settings.OIDC_RP_CLIENT_ID = "rent-browser"
@@ -74,13 +75,16 @@ def test_machine_download_uses_rent_issuer_and_requested_owner_only(client, toke
     owner("other")
     owner("owner", issuer=ISSUER)
     headers = token()
-    response = client.get(URL, **headers)
+    url = f"/api/v1/wealth-export/{version}/"
+    response = client.get(url, **headers)
     assert response.status_code == 200
     assert response["Cache-Control"] == "private, no-store"
     assert "attachment" in response["Content-Disposition"]
     data = response.json()
-    assert data["subject_id"] == "owner" and data["version"] == "v1.3"
+    assert data["subject_id"] == "owner" and data["version"] == version
     assert [row["id"] for row in data["properties"]] == [str(prop.pk)]
+    assert ("sale_date" in data["properties"][0]) == (version == "v1.4")
+    assert client.get(url, **{**headers, "HTTP_X_SUBJECT_ID": "other"}).status_code == 403
     assert "sessionid" not in response.cookies
     assert client.get("/api/v1/properties/", **headers).status_code in (401, 403)
     assert client.get(URL.replace("v1.3", "v1.2"), **headers).status_code == 403

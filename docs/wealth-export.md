@@ -1,16 +1,16 @@
 # Exporting Rent history to Wealth
 
-## Wealth v1.3 for review
+## Wealth v1.4
 
-[Complete synthetic JSON snapshot](wealth-v1.3.example.json) · [Running the export](#running-the-export)
+[v1.4 example with active and sold properties](wealth-v1.4.example.json) · [v1.3 example](wealth-v1.3.example.json) · [Running the export](#running-the-export)
 
-The existing command still defaults to v1.1. Select the new contract explicitly after applying migration 0037 in a review environment. Confirm the schema with Wealth before switching the hourly consumer. This change does not schedule an import or switch any consumers.
+Select v1.4 explicitly to include sale dates. It uses Rent's existing sale date and requires no new migration beyond v1.3. The command still defaults to v1.1. Existing clients can continue requesting `GET /api/v1/wealth-export/v1.3/` until they support the new schema.
 
 ```sh
-uv run python property_rental/manage.py export_wealth --export-version v1.3 --subject '<authentik sub>' --out /secure/path/rent.json
+uv run python property_rental/manage.py export_wealth --export-version v1.4 --subject '<authentik sub>' --out /secure/path/rent.json
 ```
 
-**Download** the same JSON with a signed-in Rent session using `GET /api/v1/wealth-export/v1.3/`. The server uses the session user's OIDC issuer and subject. Query parameters cannot change ownership. The response is a private, uncached JSON attachment covering the full history with today's snapshots. Missing identity or authentication prevents download. Invalid versions and invalid source data return HTTP 400. The CLI additionally supports historical snapshot dates.
+**Download** the same JSON with a signed-in Rent session using `GET /api/v1/wealth-export/v1.4/`. The server uses the session user's OIDC issuer and subject. Query parameters cannot change ownership. The response is a private, uncached JSON attachment covering the full history with today's snapshots. Missing identity or authentication prevents download. Invalid versions and invalid source data return HTTP 400. The CLI additionally supports historical snapshot dates.
 
 | Version | Contents |
 | --- | --- |
@@ -18,13 +18,22 @@ uv run python property_rental/manage.py export_wealth --export-version v1.3 --su
 | v1.1 | Existing default with continuous loans, capital observations and reimbursements. |
 | v1.2 | v1.1 shape with three to five uppercase currency letters. |
 | v1.3 | v1.2 plus transaction classifications, settlement components and `capitalised_fees`. |
+| v1.4 | v1.3 plus a required, nullable `sale_date` on every property. |
+
+### Property sale dates
+
+In v1.4, `properties[].sale_date` is the recorded Rent `Property.sold` date as an ISO calendar date (`YYYY-MM-DD`), or JSON `null` when no sale date is recorded. Rent does not infer a sale from a mortgage payoff, a tenancy ending or a final valuation.
+
+To determine ownership on a reporting date, treat a property as sold when its recorded sale date falls on or before that date. A later sale remains visible in full history even when the CLI's `--as-of` date precedes it. Sold properties keep their original IDs, transactions, loans, capital observations and capitalised fees. The sale date creates no transaction and supplies no sale price.
+
+The property content hash includes `sale_date`, including null. Expect a new property version on first switching to v1.4. Subsequent corrections or clearing a date update the property version without changing the property ID. Versions through v1.3 omit the field and exclude it from the hash. A sale-date edit can still advance the source `updated_at` timestamp in those versions.
 
 ### Authentik service access
 
 Wealth obtains an access token from its dedicated [Authentik machine-to-machine provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/machine_to_machine/) using the client credentials grant. Keep the service credentials in Wealth. Rent only needs public verification settings and an explicit grant. The existing browser session flow continues to use the signed-in owner's identity without either header.
 
 ```http
-GET /api/v1/wealth-export/v1.3/ HTTP/1.1
+GET /api/v1/wealth-export/v1.4/ HTTP/1.1
 Accept: application/json
 Authorization: Bearer <Authentik access token>
 X-Subject-Id: <Rent owner's OIDC subject>
@@ -41,10 +50,10 @@ Set these environment variables on Rent for one Wealth service account. Machine 
 | `WEALTH_EXPORT_ALLOWED_SUBJECTS` | Comma-separated list of exact owner subject IDs granted to this service. An empty list grants no access. There are no wildcard grants. |
 | `OIDC_ISSUER` | Existing Rent login issuer. Each owner must have a linked, active Rent user under this issuer. |
 
-Rent verifies the RS256 signature, issuer, audience, issued-at time, expiry and any not-before time. The token must contain the [Authentik access-token fields](https://github.com/goauthentik/authentik/blob/main/authentik/providers/oauth2/id_token.py) `azp` and string `scope`. The service subject and owner subject are separate. A service grant applies only to the complete v1.3 snapshot. It creates no login session and confers no CRUD access.
+Rent verifies the RS256 signature, issuer, audience, issued-at time, expiry and any not-before time. The token must contain the [Authentik access-token fields](https://github.com/goauthentik/authentik/blob/main/authentik/providers/oauth2/id_token.py) `azp` and string `scope`. The service subject and owner subject are separate. A service grant applies only to complete v1.3 and v1.4 snapshots. It creates no login session and confers no CRUD access.
 
 * HTTP 401 with `WWW-Authenticate: Bearer` indicates missing or invalid authentication, including an incorrect audience. A supplied invalid token cannot fall back to a browser cookie.
-* HTTP 403 covers a different service account, a missing or unauthorised owner, an inactive or unlinked owner, a legacy version requested by a service, or a browser attempting subject selection.
+* HTTP 403 covers a different service account, a missing or unauthorised owner, an inactive or unlinked owner, a service request for a version other than v1.3 or v1.4, or a browser attempting subject selection.
 * HTTP 200 returns the same private JSON attachment as a browser download. Treat the response as financial data. Keep bearer tokens out of logs.
 
 ### Transaction classifications
@@ -84,7 +93,7 @@ The linked transaction carries `capitalised_fee_id` and `financing_loan_id`, bot
 
 ### Hourly synchronisation
 
-Read one complete file per refresh. v1.3 uses a consistent database snapshot and the command replaces the destination atomically. Compare facts by source, subject, collection and stable string ID. The SHA-256 `version` covers the ID and every exported business field, including category, tax kind, settlement, components and links. Timestamps are excluded. Compare versions even if amounts and dates match. On a successful complete refresh, reconcile missing IDs as removals within that subject's snapshot. There are no tombstones. Keep the last accepted snapshot if validation or delivery fails.
+Read one complete file per refresh. Both v1.3 and v1.4 use a consistent database snapshot and the command replaces the destination atomically. Compare facts by source, subject, collection and stable string ID. The SHA-256 `version` covers the ID and every exported business field, including category, tax kind, settlement, components and links. Timestamps are excluded. Compare versions even if amounts and dates match. On a successful complete refresh, reconcile missing IDs as removals within that subject's snapshot. There are no tombstones. Keep the last accepted snapshot if validation or delivery fails.
 
 ## Running the export
 
@@ -132,13 +141,13 @@ Configure the normal production database settings with this read-only role using
 
 ## Legacy parser validation
 
-The local Wealth parser accepts Rent v1, v1.1 and v1.2. Validate a legacy export from `/home/yl/code/Wealth-statements/backend`:
+The local Wealth parser accepts Rent v1, v1.1, v1.2 and v1.3. Validate a legacy export from `/home/yl/code/Wealth-statements/backend`:
 
 ```sh
 uv run python -c "from pathlib import Path; from wealth.connectors.files import parse_file; parse_file('rent', Path('/secure/path/rent.json').read_bytes()); print('ok')"
 ```
 
-This reads the file through Wealth's strict schema and reference checks. It does not import data or modify Wealth. Review v1.3 with Wealth before enabling the new schema.
+This reads the file through Wealth's strict schema and reference checks. It does not import data or modify Wealth. Review v1.4 with Wealth before enabling the new schema.
 
 ## Recording mortgage history
 

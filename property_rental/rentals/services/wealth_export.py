@@ -13,7 +13,8 @@ from rentals.constants import TRANSACTION_CATEGORIES
 from rentals.financial_semantics import deposit_signed_amount
 from rentals.models import DepositMovement, LoanCapitalisedFee, OIDCIdentity, Property, Transaction
 
-VERSIONS = ("v1", "v1.1", "v1.2", "v1.3")
+EXTENDED_VERSIONS = ("v1.3", "v1.4")
+VERSIONS = ("v1", "v1.1", "v1.2", *EXTENDED_VERSIONS)
 
 
 class WealthExportError(ValueError):
@@ -140,7 +141,7 @@ def build_wealth_export(*, subject, issuer=None, as_of=None, version="v1.1", own
     """Read one complete snapshot, retaining the original command default."""
     if version not in VERSIONS:
         raise WealthExportError("Unsupported Wealth export version")
-    if version == "v1.3" and not connection.in_atomic_block:
+    if version in EXTENDED_VERSIONS and not connection.in_atomic_block:
         with transaction.atomic():
             if connection.vendor == "postgresql":
                 with connection.cursor() as cursor:
@@ -165,11 +166,11 @@ def _snapshot(subject, issuer, as_of, version, owner_id):
         "generated_at": timezone.now().isoformat(), "properties": [], "loans": [],
         "capital_observations": [], "transactions": [], "arrears": [], "deposits": [],
     }
-    extended = version == "v1.3"
+    extended = version in EXTENDED_VERSIONS
     if extended:
         payload["capitalised_fees"] = []
     properties = Property.objects.filter(owned_by__user_id=identities[0].user_id).order_by("pk")
-    currency_pattern = r"[A-Z]{3,5}" if version in ("v1.2", "v1.3") else r"[A-Z]{3}"
+    currency_pattern = r"[A-Z]{3,5}" if extended or version == "v1.2" else r"[A-Z]{3}"
     for prop in properties:
         if not prop.currency or not re.fullmatch(currency_pattern, prop.currency):
             raise WealthExportError(f"Property {prop.pk}: invalid currency for {version}")
@@ -186,10 +187,13 @@ def _snapshot(subject, issuer, as_of, version, owner_id):
                 raise WealthExportError(f"Property {prop.pk}: observation loan belongs to a different property")
         latest = observations[-1]
         lender = next((loan.lender for loan in loans if str(loan.pk) == latest["loan_id"]), None)
+        property_fields = {}
+        if version == "v1.4":
+            property_fields["sale_date"] = prop.sold.isoformat() if prop.sold else None
         payload["properties"].append(_fact(
             prop.pk, _latest_timestamp(prop, *capital_rows, *loans), name=prop.name,
             currency=prop.currency, value=latest["value"], value_date=latest["date"],
-            debt_balance=latest["debt_balance"], lender=lender,
+            debt_balance=latest["debt_balance"], lender=lender, **property_fields,
         ))
         transactions = list(prop.transactions.order_by("date", "pk"))
         movements = list(DepositMovement.objects.filter(tenant__property=prop).select_related("transaction").order_by("date", "pk"))
