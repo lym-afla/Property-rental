@@ -369,5 +369,12 @@ def test_v13_migration_preserves_historical_fields_without_guessing():
         MigrationExecutor(connection).migrate(after)
         assert Transaction.objects.values().get() == {**tx, "settlement_kind": "unknown", "tax_kind": None}
         assert LoanCapitalisedFee.objects.values().get() == {**fee, "kind": "unknown", "transaction_id": None}
+        if connection.vendor == "postgresql":
+            # Use the old ORM to exercise the exact INSERTs made by a rolled-back image.
+            legacy_tx = transactions.create(property=prop, category="rent", type="income", date=day,
+                                            amount=Decimal("100"), currency="GBP")
+            legacy_fee = fees.create(property=prop, loan=loan, date=day, amount=Decimal("25"))
+            assert Transaction.objects.get(pk=legacy_tx.pk).settlement_kind == "unknown"
+            assert LoanCapitalisedFee.objects.get(pk=legacy_fee.pk).kind == "unknown"
     finally:
         MigrationExecutor(connection).migrate(after)

@@ -4,6 +4,14 @@ from django.db import migrations, models
 import django.db.models.deletion
 
 
+def keep_legacy_insert_defaults(apps, schema_editor):
+    # Older Rent workers omit these columns during rollout or image rollback.
+    # Django 4.2 removes database defaults after AddField.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("ALTER TABLE rentals_transaction ALTER COLUMN settlement_kind SET DEFAULT 'unknown'")
+        schema_editor.execute("ALTER TABLE rentals_loancapitalisedfee ALTER COLUMN kind SET DEFAULT 'unknown'")
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -31,4 +39,5 @@ class Migration(migrations.Migration):
             name='tax_kind',
             field=models.CharField(blank=True, choices=[('income_tax', 'Income tax'), ('property_charge', 'Property charge'), ('unknown', 'Unknown')], max_length=20, null=True),
         ),
+        migrations.RunPython(keep_legacy_insert_defaults, migrations.RunPython.noop),
     ]
