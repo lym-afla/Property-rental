@@ -67,7 +67,7 @@ npm run build
 
 ### Loans and Wealth export
 
-Track lenders, mortgage interest/principal and dated debt balances from each property’s Loans and Valuations tabs. See [the Wealth export guide](docs/wealth-export.md) for history CSV imports, reconciliation, and read-only Wealth exports through v1.3.
+Track lenders, mortgage interest/principal and dated debt balances from each property’s Loans and Valuations tabs. See [the Wealth export guide](docs/wealth-export.md) for history CSV imports, reconciliation, and read-only Wealth exports through v1.4.
 
 ### Importing a past property
 

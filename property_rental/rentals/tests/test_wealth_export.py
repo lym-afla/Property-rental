@@ -318,13 +318,18 @@ def test_v13_partial_application_retains_informational_total(source):
     assert Decimal(deposit["amount"]) + Decimal(cash["amount"]) == Decimal(total["amount"])
 
 
-def test_v13_example_versions_and_posting_rules():
+@pytest.mark.parametrize("version", ["v1.3", "v1.4"])
+def test_example_versions_and_posting_rules(version):
     import hashlib
     from pathlib import Path
 
-    example = Path(__file__).resolve().parents[3] / "docs" / "wealth-v1.3.example.json"
+    example = Path(__file__).resolve().parents[3] / "docs" / f"wealth-{version}.example.json"
     data = json.loads(example.read_text())
-    assert data["version"] == "v1.3"
+    assert data["version"] == version
+    if version == "v1.4":
+        assert [p["sale_date"] for p in data["properties"]] == [None, "2025-11-30"]
+    else:
+        assert all("sale_date" not in p for p in data["properties"])
     for rows in data.values():
         if isinstance(rows, list):
             assert len({row["id"] for row in rows}) == len(rows)
@@ -378,3 +383,48 @@ def test_v13_migration_preserves_historical_fields_without_guessing():
             assert LoanCapitalisedFee.objects.get(pk=legacy_fee.pk).kind == "unknown"
     finally:
         MigrationExecutor(connection).migrate(after)
+
+def test_v14_sale_date_is_explicit_versioned_and_preserves_history(source, client, tmp_path):
+    from rentals.models import Loan, LoanCapitalisedFee
+
+    user, prop, _ = source
+    loan = Loan.objects.create(property=prop, lender="Bank", currency="GBP", start_date=date(2024, 1, 1))
+    LoanCapitalisedFee.objects.create(loan=loan, date=date(2024, 1, 2), amount=50)
+    TransactionFactory(property=prop, currency="GBP", date=date(2024, 1, 3), amount=250)
+    active = export(source, version="v1.4")["properties"][0]
+    assert active["sale_date"] is None
+    original = export(source, version="v1.3")["properties"][0]
+
+    # --as-of selects balance snapshots. Sale dates remain part of the full history.
+    prop.sold = date(2024, 5, 1)
+    prop.save(update_fields=["sold"])
+    legacy = export(source, version="v1.3")
+    current = export(source, version="v1.4")
+    sold = current["properties"][0]
+    assert sold["sale_date"] == "2024-05-01"
+    assert sold["id"] == active["id"] == original["id"]
+    assert sold["version"] != active["version"]
+    assert legacy["properties"][0]["version"] == original["version"]
+    assert {k: v for k, v in sold.items() if k not in ("sale_date", "version")} == {
+        k: v for k, v in legacy["properties"][0].items() if k != "version"
+    }
+    for key in ("transactions", "loans", "capitalised_fees", "capital_observations", "arrears", "deposits"):
+        assert current[key] == legacy[key]
+    assert len(current["capitalised_fees"]) == len(current["transactions"]) == 1
+
+    client.force_login(user)
+    response = client.get("/api/v1/wealth-export/v1.4/")
+    assert response.status_code == 200
+    assert response.json()["properties"] == [sold]
+    out = tmp_path / "v14.json"
+    call_command("export_wealth", subject="wealth-sub", out=str(out), export_version="v1.4")
+    assert json.loads(out.read_text())["properties"] == [sold]
+
+    prop.sold = date(2024, 5, 2)
+    prop.save(update_fields=["sold"])
+    corrected = export(source, version="v1.4")["properties"][0]
+    assert corrected["sale_date"] == "2024-05-02"
+    assert corrected["version"] != sold["version"]
+    prop.sold = None
+    prop.save(update_fields=["sold"])
+    assert export(source, version="v1.4")["properties"][0]["version"] == active["version"]

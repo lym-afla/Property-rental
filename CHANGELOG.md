@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.0 — 2026-12-25
+
+- Add a nullable sale_date to every property in the opt-in Wealth v1.4 export while keeping v1.3 unchanged.
+
 ## 3.2.0 — 2026-12-25
 
 - Add opt-in Wealth v1.3 snapshots with editable settlement and tax classifications, deposit breakdowns and linked capitalised mortgage fees.
