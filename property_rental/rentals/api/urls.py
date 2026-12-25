@@ -28,6 +28,7 @@ from django.conf import settings
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .wealth import WealthDownload
 from .auth import (
     ChangePasswordView,
     CsrfView,
@@ -78,6 +79,7 @@ router.register(r"lease-rents", LeaseRentViewSet, basename="lease-rent")
 router.register(r"deposit-movements", DepositMovementViewSet, basename="deposit-movement")
 
 urlpatterns = [
+    path("wealth-export/<str:version>/", WealthDownload.as_view()),
     # Auth (Task 4 / Task 5) — session-cookie endpoints consumed by the
     # SPA's ``useAuth`` hook. Mounted flat (no router) because each is a
     # single-verb APIView, not a ViewSet.

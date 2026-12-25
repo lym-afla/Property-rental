@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.0 — 2026-12-25
+
+- Add opt-in Wealth v1.3 snapshots with editable settlement and tax classifications, deposit breakdowns and linked capitalised mortgage fees.
+- Authorise Authentik service access to the v1.3 download for explicitly granted Rent subjects.
+
 ## 3.1.3 — 2026-12-23
 
 - Add `import_property_history` to import a past property with its loans, tenants, valuations and transactions from one JSON file.

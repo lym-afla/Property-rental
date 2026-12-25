@@ -19,6 +19,8 @@ export type LoanReconciliation = {
 }
 
 export type LoanCapitalisedFee = {
+  kind?: 'fee' | 'interest' | 'unknown'
+  transaction?: number | null
   id: number
   loan: number
   property: number
@@ -28,7 +30,7 @@ export type LoanCapitalisedFee = {
   created_at: string
   updated_at: string
 }
-export type LoanCapitalisedFeeInput = Pick<LoanCapitalisedFee, 'loan' | 'date' | 'amount' | 'description'> & { id?: number }
+export type LoanCapitalisedFeeInput = Pick<LoanCapitalisedFee, 'loan' | 'date' | 'amount' | 'description' | 'kind' | 'transaction'> & { id?: number }
 
 export type LoanProduct = {
   id: number

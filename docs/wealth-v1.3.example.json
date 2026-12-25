@@ -1,0 +1,271 @@
+{
+  "source": "rent",
+  "version": "v1.3",
+  "subject_id": "example-owner",
+  "generated_at": "2026-12-16T21:39:54.432735+00:00",
+  "properties": [
+    {
+      "id": "1",
+      "name": "Example flat",
+      "currency": "GBP",
+      "value": "200000.00",
+      "value_date": "2026-02-01",
+      "debt_balance": "101050.00",
+      "lender": "Second Bank",
+      "version": "408423d176deb4a01e939da346346546f7d90a87fb5450746863232c2dc1acea",
+      "updated_at": "2026-12-16T21:39:54.426799+00:00"
+    }
+  ],
+  "loans": [
+    {
+      "id": "1",
+      "property_id": "1",
+      "lender": "First Bank",
+      "currency": "GBP",
+      "version": "a2791fbf37e7dba9beed5b636b21de67c59ea62cdd802de1089b7bc70f1cdd06",
+      "updated_at": "2026-12-16T21:39:54.425899+00:00"
+    },
+    {
+      "id": "2",
+      "property_id": "1",
+      "lender": "Second Bank",
+      "currency": "GBP",
+      "version": "166961425d7480b31386566fbe2482020408151202016d4fe103d78336f5cc6a",
+      "updated_at": "2026-12-16T21:39:54.426235+00:00"
+    }
+  ],
+  "capital_observations": [
+    {
+      "id": "capital:1:2026-01-01",
+      "property_id": "1",
+      "date": "2026-01-01",
+      "value": "200000.00",
+      "debt_balance": "100000.00",
+      "loan_id": "1",
+      "version": "434f0ce5bb4c25a8d98a1dc5c37ef536a175b49dd2bfb29f4151efe574581bb8",
+      "updated_at": "2026-12-16T21:39:54.426559+00:00"
+    },
+    {
+      "id": "capital:1:2026-02-01",
+      "property_id": "1",
+      "date": "2026-02-01",
+      "value": "200000.00",
+      "debt_balance": "101050.00",
+      "loan_id": "2",
+      "version": "436cb768bd1b1238e647ae9d80da742bf3b669583b23def744f763909e9c3ce0",
+      "updated_at": "2026-12-16T21:39:54.426799+00:00"
+    }
+  ],
+  "transactions": [
+    {
+      "id": "transaction:1",
+      "property_id": "1",
+      "date": "2026-01-01",
+      "amount": "750.00",
+      "currency": "GBP",
+      "type": "rent",
+      "loan_id": null,
+      "category": "rent",
+      "settlement_kind": "cash",
+      "tax_kind": null,
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": null,
+      "components": [],
+      "version": "72faee0c2edd1289dae9d40ca04254d7de48044013b115556c065fde8676dd12",
+      "updated_at": "2026-12-16T21:39:54.427889+00:00"
+    },
+    {
+      "id": "transaction:2",
+      "property_id": "1",
+      "date": "2026-01-01",
+      "amount": "120.00",
+      "currency": "GBP",
+      "type": "cost",
+      "loan_id": null,
+      "category": "tax",
+      "settlement_kind": "allocation",
+      "tax_kind": "income_tax",
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": null,
+      "components": [],
+      "version": "68ce7c232e4b7e350e9a09dd861d7dcdf0755b625345ceb7af65a1009cae2bd8",
+      "updated_at": "2026-12-16T21:39:54.428102+00:00"
+    },
+    {
+      "id": "transaction:3",
+      "property_id": "1",
+      "date": "2026-01-01",
+      "amount": "40.00",
+      "currency": "GBP",
+      "type": "cost",
+      "loan_id": null,
+      "category": "tax",
+      "settlement_kind": "cash",
+      "tax_kind": "property_charge",
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": null,
+      "components": [],
+      "version": "f4fde4b39ca2af737f2a04ac4523db868e06f91414dec428d50de4757474fd66",
+      "updated_at": "2026-12-16T21:39:54.428251+00:00"
+    },
+    {
+      "id": "transaction:4",
+      "property_id": "1",
+      "date": "2026-01-01",
+      "amount": "85.00",
+      "currency": "GBP",
+      "type": "cost",
+      "loan_id": null,
+      "category": "other_expenses",
+      "settlement_kind": "cash",
+      "tax_kind": null,
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": null,
+      "components": [],
+      "version": "ff8ac5a5ce9737d2066ad1a791475bf9ca9abaa5ca8c6af0d6812277918f5fdf",
+      "updated_at": "2026-12-16T21:39:54.428389+00:00"
+    },
+    {
+      "id": "transaction:5",
+      "property_id": "1",
+      "date": "2026-01-01",
+      "amount": "30.00",
+      "currency": "GBP",
+      "type": "cost_reimbursement",
+      "loan_id": null,
+      "category": "cost_reimbursement",
+      "settlement_kind": "cash",
+      "tax_kind": null,
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": null,
+      "components": [],
+      "version": "5690bc1a5e4ae934b8721dbe6c19e09310b6fe09b46d3d65344c71254e7dc8be",
+      "updated_at": "2026-12-16T21:39:54.428527+00:00"
+    },
+    {
+      "id": "transaction:6",
+      "property_id": "1",
+      "date": "2026-02-01",
+      "amount": "50.00",
+      "currency": "GBP",
+      "type": "interest",
+      "loan_id": "1",
+      "category": "loan_interest",
+      "settlement_kind": "financed",
+      "tax_kind": null,
+      "financing_loan_id": "2",
+      "capitalised_fee_id": "capitalised_fee:2",
+      "deposit_id": null,
+      "components": [],
+      "version": "e473a3c51a5dcd1c9ce821e4ab9dd1bf5e85942ad5fb2732229da7f23d62452d",
+      "updated_at": "2026-12-16T21:39:54.430315+00:00"
+    },
+    {
+      "id": "transaction:7",
+      "property_id": "1",
+      "date": "2026-02-01",
+      "amount": "750.00",
+      "currency": "GBP",
+      "type": "rent",
+      "loan_id": null,
+      "category": "rent",
+      "settlement_kind": "deposit_applied",
+      "tax_kind": null,
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": "deposit:2",
+      "components": [],
+      "version": "3c2f4850e4364470f6516250f96d708e15f204644194ad0ffd689cabd78a6f9c",
+      "updated_at": "2026-12-16T21:39:54.432218+00:00"
+    },
+    {
+      "id": "deposit:1",
+      "property_id": "1",
+      "date": "2026-01-01",
+      "amount": "750.00",
+      "currency": "GBP",
+      "type": "deposit_in",
+      "loan_id": null,
+      "category": "deposit_received",
+      "settlement_kind": "cash",
+      "tax_kind": null,
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": "deposit:1",
+      "components": [],
+      "version": "786dc4913466e1c1989a77ae76ebefd20949cecd15e0e31e9f6653186dc170da",
+      "updated_at": "2026-12-16T21:39:54.431212+00:00"
+    },
+    {
+      "id": "deposit:2",
+      "property_id": "1",
+      "date": "2026-02-01",
+      "amount": "750.00",
+      "currency": "GBP",
+      "type": "deposit_out",
+      "loan_id": null,
+      "category": "deposit_applied",
+      "settlement_kind": "deposit_applied",
+      "tax_kind": null,
+      "financing_loan_id": null,
+      "capitalised_fee_id": null,
+      "deposit_id": "deposit:2",
+      "components": [],
+      "version": "02d76264868873877391cd68772f9fcf76c316d8955c3b3a688ee9a1fbfda2d4",
+      "updated_at": "2026-12-16T21:39:54.432218+00:00"
+    }
+  ],
+  "arrears": [
+    {
+      "id": "arrears:1:2026-02-01",
+      "property_id": "1",
+      "as_of": "2026-02-01",
+      "amount": "0",
+      "version": "65746b37fdc14f56d892470ffebd7f4b6904bcb556b13444525e45e39c885166",
+      "updated_at": "2026-12-16T21:39:54.432218+00:00"
+    }
+  ],
+  "deposits": [
+    {
+      "id": "deposits:1:2026-02-01",
+      "property_id": "1",
+      "as_of": "2026-02-01",
+      "amount": "0.00",
+      "version": "85eea44663a15cd6595e2a3a9410c150b197f78a6173ec61669fe34025583837",
+      "updated_at": "2026-12-16T21:39:54.432218+00:00"
+    }
+  ],
+  "capitalised_fees": [
+    {
+      "id": "capitalised_fee:1",
+      "property_id": "1",
+      "loan_id": "2",
+      "date": "2026-02-01",
+      "amount": "1000.00",
+      "currency": "GBP",
+      "description": "Product fee",
+      "kind": "fee",
+      "transaction_id": null,
+      "version": "05ba0750f29914e15074b353087bed5e7c7e28abd137232a0a0e98a0142d0853",
+      "updated_at": "2026-12-16T21:39:54.429434+00:00"
+    },
+    {
+      "id": "capitalised_fee:2",
+      "property_id": "1",
+      "loan_id": "2",
+      "date": "2026-02-01",
+      "amount": "50.00",
+      "currency": "GBP",
+      "description": "Interest on previous loan",
+      "kind": "interest",
+      "transaction_id": "transaction:6",
+      "version": "1058281693b1c3ba981859202c334189d88cd845dc6344c4d4a72e03fb7a090c",
+      "updated_at": "2026-12-16T21:39:54.430315+00:00"
+    }
+  ]
+}

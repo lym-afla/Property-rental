@@ -47,6 +47,8 @@ const schema = z.object({
     .int()
     .min(1, 'Required'),
   tenant: z.coerce.number().int().min(1).nullable().optional(),
+  settlement_kind: z.enum(['cash', 'allocation', 'financed', 'deposit_applied', 'other_noncash', 'unknown']),
+  tax_kind: z.enum(['income_tax', 'property_charge', 'unknown']).nullable(),
   category: z.enum(TRANSACTION_CATEGORY_OPTIONS),
   amount: z.string().min(1, 'Required'),
   currency: z.enum(CURRENCY_OPTIONS),
@@ -68,6 +70,8 @@ type Output = z.output<typeof schema>
 
 type Props = {
   mode?: 'create' | 'edit'
+  settlementOverride?: 'deposit_applied' | 'financed' | null
+  partialDeposit?: boolean
   loans?: Loan[]
   properties: Property[]
   tenants: Tenant[]
@@ -90,6 +94,8 @@ function derivePeriod(dateStr: string | undefined | null): string {
 
 export function TransactionForm({
   mode = 'create',
+  settlementOverride,
+  partialDeposit,
   loans = [],
   properties,
   tenants,
@@ -104,6 +110,8 @@ export function TransactionForm({
       property: undefined,
       tenant: null,
       category: 'rent',
+      settlement_kind: mode === 'create' ? 'cash' : 'unknown',
+      tax_kind: null,
       amount: '',
       currency: (properties.find((property) => property.id === Number(defaultValues?.property))?.currency ?? 'USD') as Output['currency'],
       period: derivePeriod(defaultValues?.date),
@@ -113,6 +121,7 @@ export function TransactionForm({
   })
 
   const selectedProperty = useWatch({ control: form.control, name: 'property' })
+  const category = useWatch({ control: form.control, name: 'category' })
   const selectedTenant = useWatch({ control: form.control, name: 'tenant' })
   const initializedCurrency = useRef(mode === 'edit')
   const currencyChosen = useRef(false)
@@ -280,7 +289,10 @@ export function TransactionForm({
             render={({ field }) => (
               <FormItem>
                 <FormLabel>Category</FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
+                <Select onValueChange={(value) => {
+                  if (value !== 'tax') form.setValue('tax_kind', null)
+                  field.onChange(value)
+                }} value={field.value}>
                   <FormControl>
                     <SelectTrigger className="w-full">
                       <SelectValue placeholder="Select category" />
@@ -329,6 +341,31 @@ export function TransactionForm({
             )}
           />
         </div>
+
+        <FormField control={form.control} name="settlement_kind" render={({ field }) => <FormItem>
+          <FormLabel>{partialDeposit ? 'Settlement of remainder' : 'Settlement'}</FormLabel>
+          <FormControl><select className="min-h-11 w-full rounded-md border bg-background px-3" {...field}
+            disabled={!!settlementOverride} value={settlementOverride ?? field.value}>
+            <option value="cash">Cash or bank payment</option>
+            <option value="allocation">Allocation from another payment</option>
+            <option value="financed">Financed</option>
+            <option value="deposit_applied">Deposit applied</option>
+            <option value="other_noncash">Other noncash</option>
+            <option value="unknown">Unknown</option>
+          </select></FormControl><FormMessage />
+          {settlementOverride && <p className="text-sm text-muted-foreground">
+            Settlement follows the linked {settlementOverride === 'financed' ? 'capitalised fee' : 'deposit application'}.
+          </p>}
+        </FormItem>} />
+
+        {category === 'tax' && <FormField control={form.control} name="tax_kind" render={({ field }) => <FormItem>
+          <FormLabel>Tax kind</FormLabel>
+          <FormControl><select className="min-h-11 w-full rounded-md border bg-background px-3" {...field} value={field.value ?? 'unknown'}>
+            <option value="unknown">Unknown</option>
+            <option value="income_tax">Income tax</option>
+            <option value="property_charge">Property charge (e.g. ground rent)</option>
+          </select></FormControl><FormMessage />
+        </FormItem>} />}
 
         <FormField control={form.control} name="loan" render={({ field }) => <FormItem>
           <FormLabel>Loan (required for interest or principal)</FormLabel>

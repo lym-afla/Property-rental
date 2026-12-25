@@ -40,6 +40,8 @@ from dateutil.parser import parse as parse_date
 
 from rentals.services.fx_context import backend as fx_backend, behavior as fx_behavior
 from django.shortcuts import get_object_or_404
+from django.db import transaction as db_transaction
+from django.utils import timezone
 from django.db.models.deletion import ProtectedError, RestrictedError
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -599,7 +601,7 @@ class TransactionViewSet(viewsets.ModelViewSet):
         # serializer does not issue one query per row.
         qs = Transaction.objects.filter(
             property__owned_by__user=self.request.user
-        ).select_related("deposit_movement")
+        ).select_related("deposit_movement", "capitalised_fee")
         # Honor an optional ``?property=<id>`` query param so callers can
         # narrow to one property (the property detail page does this for
         # its Recent Transactions panel). The param is scoped to the
@@ -702,6 +704,8 @@ class TransactionViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         if self._has_deposit_movement(instance):
             raise DepositLinkedTransaction()
+        if hasattr(instance, "capitalised_fee"):
+            raise ValidationError({"transaction": "Unlink the capitalised fee before deleting this transaction."})
         super().perform_destroy(instance)
 
 
@@ -1052,10 +1056,21 @@ class LoanCapitalisedFeeViewSet(viewsets.ModelViewSet):
             qs = qs.filter(**{f"{field}_id": value})
         return qs
 
+    @db_transaction.atomic
     def _save(self, serializer):
         loan = serializer.validated_data.get("loan", getattr(serializer.instance, "loan", None))
         _validate_property_owned_by(loan.property_id, self.request.user)
-        serializer.save()
+        previous = getattr(serializer.instance, "transaction_id", None)
+        fee = serializer.save()
+        if previous and previous != fee.transaction_id:
+            Transaction.objects.filter(pk=previous).update(updated_at=timezone.now())
+
+    @db_transaction.atomic
+    def perform_destroy(self, instance):
+        previous = instance.transaction_id
+        instance.delete()
+        if previous:
+            Transaction.objects.filter(pk=previous).update(updated_at=timezone.now())
 
     def perform_create(self, serializer):
         self._save(serializer)

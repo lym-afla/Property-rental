@@ -507,7 +507,7 @@ def test_import_supports_legacy_source_without_audit_or_loan_columns(tmp_path):
     with sqlite3.connect(source) as db:
         for model in MODELS:
             for field in model._meta.concrete_fields:
-                if field.name in {"created_at", "updated_at", "loan"}:
+                if field.name in {"created_at", "updated_at", "loan", "tax_kind", "settlement_kind"}:
                     db.execute(f'ALTER TABLE "{model._meta.db_table}" DROP COLUMN "{field.column}"')
     original_source = source.read_bytes()
     call_command("import_sqlite", source=str(source))

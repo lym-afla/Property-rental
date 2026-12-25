@@ -154,6 +154,13 @@ def test_deposit_application_offsets_cash_and_retains_income_once(source):
         ("deposit_in", "1500.00"), ("deposit_out", "400.00"), ("deposit_out", "100.00"),
     ]
     assert "PRIVATE TENANT" not in json.dumps(data)
+    extended = export(source, version="v1.3")
+    application = next(t for t in extended["transactions"] if t["id"] == f"transaction:{applied.transaction_id}")
+    assert application["settlement_kind"] == "deposit_applied"
+    assert application["deposit_id"] == f"deposit:{applied.pk}"
+    assert [t["type"] for t in extended["transactions"] if t["settlement_kind"] == "cash"] == [
+        "deposit_in", "deposit_out",
+    ]
     # Moving money from the deposit to rent must not create an extra bank receipt.
     on_application = [tx for tx in data["transactions"] if tx["date"] == "2024-01-10"]
     assert sum(Decimal(tx["amount"]) * (-1 if tx["type"] == "deposit_out" else 1) for tx in on_application) == 600
@@ -214,3 +221,160 @@ def test_opening_and_converted_receipts_export_once(source):
     ]
     assert [t["type"] for t in data["transactions"]] == ["rent", "deposit_out", "deposit_in", "deposit_in"]
     assert [t["id"] for t in data["transactions"][-2:]] == ids
+
+
+def test_v13_classification_corrections_and_legacy_compatibility(source, client, tmp_path):
+    user, prop, _ = source
+    client.force_login(user)
+    tx = TransactionFactory(property=prop, category="tax", currency="GBP", amount=Decimal("70"))
+    endpoint = f"/api/v1/transactions/{tx.pk}/"
+    original = export(source)["transactions"][0]
+    assert export(source, version="v1.2")["transactions"] == [original]
+    legacy = export(source, version="v1")
+    assert "loan_id" not in legacy["transactions"][0] and "loans" not in legacy
+    previous = export(source, version="v1.3")["transactions"][0]
+    assert previous["settlement_kind"] == previous["tax_kind"] == "unknown"
+    for change in ({"tax_kind": "income_tax"}, {"settlement_kind": "allocation"},
+                   {"tax_kind": "property_charge"}, {"settlement_kind": "cash"},
+                   {"category": "utilities", "tax_kind": None}, {"category": "management"}):
+        response = client.patch(endpoint, change, content_type="application/json")
+        assert response.status_code == 200
+        current = export(source, version="v1.3")["transactions"][0]
+        assert change.items() <= current.items()
+        assert current["id"] == previous["id"] and current["amount"] == "70.00"
+        assert current["version"] != previous["version"]
+        assert current["updated_at"] > previous["updated_at"]
+        assert export(source)["transactions"][0]["version"] == original["version"]
+        previous = current
+    assert client.patch(endpoint, {"settlement_kind": "wire"}, content_type="application/json").status_code == 400
+    out = tmp_path / "v13.json"
+    call_command("export_wealth", subject="wealth-sub", out=str(out), export_version="v1.3")
+    assert json.loads(out.read_text())["transactions"] == [previous]
+
+
+def test_v13_fee_history_replacement_loan_and_download_isolation(source, client):
+    from rentals.models import LoanCapitalisedFee
+    from rentals.tests.test_loans import make_loan
+
+    user, prop, _ = source
+    old, new = make_loan(prop), make_loan(prop)
+    tx = TransactionFactory(property=prop, category="loan_interest", loan=old, currency="GBP", amount=Decimal("50"))
+    foreign = make_loan(PropertyFactory(currency="GBP"))
+    other_tx = TransactionFactory(property=foreign.property, category="loan_interest", loan=foreign,
+                                  currency="GBP", amount=Decimal("50"))
+    LoanCapitalisedFee.objects.create(loan=foreign, date=date(2025, 5, 1), amount=50, description="PRIVATE")
+    standalone = LoanCapitalisedFee.objects.create(loan=new, date=date(2025, 4, 1), amount=20, kind="fee")
+    url = "/api/v1/wealth-export/v1.3/"
+    assert client.get(url).status_code in (401, 403)
+    client.force_login(user)
+    payload = {"loan": new.pk, "kind": "interest", "date": "2025-05-01", "amount": "50",
+               "transaction": tx.pk, "description": "Rolled interest"}
+    fees = "/api/v1/loan-capitalised-fees/"
+    for change in ({"transaction": other_tx.pk}, {"amount": "55"}, {"kind": "fee"}):
+        assert client.post(fees, {**payload, **change}).status_code == 400
+    created = client.post(fees, payload)
+    assert created.status_code == 201
+    assert client.post(fees, payload).status_code == 400
+    response = client.get(url, {"subject": "another-user"})
+    assert response.status_code == 200 and "attachment" in response["Content-Disposition"]
+    assert b"PRIVATE" not in response.content
+    data = export(source, version="v1.3")
+    assert response.json()["transactions"] == data["transactions"]
+    first, linked = data["capitalised_fees"]
+    assert first["id"] == f"capitalised_fee:{standalone.pk}" and first["transaction_id"] is None
+    row, = data["transactions"]
+    assert linked["transaction_id"] == row["id"] and row["capitalised_fee_id"] == linked["id"]
+    assert row["settlement_kind"] == "financed" and row["loan_id"] == str(old.pk)
+    assert row["financing_loan_id"] == linked["loan_id"] == str(new.pk)
+    assert linked["amount"] == row["amount"] == "50.00"
+    assert linked["kind"] == "interest" and linked["description"] == "Rolled interest"
+    assert "capitalised_fees" not in export(source)
+    endpoint = f"/api/v1/transactions/{tx.pk}/"
+    assert client.patch(endpoint, {"settlement_kind": "cash"}, content_type="application/json").status_code == 400
+    assert client.delete(endpoint).status_code == 400
+    assert client.patch(f"{fees}{created.json()['id']}/", {"transaction": None}, content_type="application/json").status_code == 200
+    updated = export(source, version="v1.3")
+    assert updated["transactions"][0]["version"] != row["version"]
+    assert updated["transactions"][0]["updated_at"] > row["updated_at"]
+    assert updated["capitalised_fees"][1]["version"] != linked["version"]
+
+
+def test_v13_partial_application_retains_informational_total(source):
+    from rentals.services.deposits import create_movement
+    _, prop, _ = source
+    day = date(2025, 1, 1)
+    tenant = TenantFactory(property=prop, lease_start=day)
+    tx = TransactionFactory(property=prop, tenant=tenant, date=day, currency="GBP", amount=Decimal("600"),
+                            settlement_kind="cash")
+    create_movement(tenant, kind="opening", amount=Decimal("200"), currency="GBP", date=day)
+    create_movement(tenant, kind="applied", amount=Decimal("200"), currency="GBP", date=day,
+                    transaction=tx, applied_to="rent")
+    total, release = export(source, version="v1.3")["transactions"]
+    assert total["amount"] == "600.00"
+    deposit, cash = total["components"]
+    assert deposit["deposit_id"] == release["id"]
+    assert release["settlement_kind"] == deposit["settlement_kind"] == "deposit_applied"
+    assert cash["settlement_kind"] == "cash" and cash["amount"] == "400.00"
+    assert Decimal(deposit["amount"]) + Decimal(cash["amount"]) == Decimal(total["amount"])
+
+
+def test_v13_example_versions_and_posting_rules():
+    import hashlib
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[3] / "docs" / "wealth-v1.3.example.json"
+    data = json.loads(example.read_text())
+    assert data["version"] == "v1.3"
+    for rows in data.values():
+        if isinstance(rows, list):
+            assert len({row["id"] for row in rows}) == len(rows)
+            for row in rows:
+                content = {k: v for k, v in row.items() if k not in ("version", "updated_at")}
+                encoded = json.dumps(content, sort_keys=True, separators=(",", ":")).encode()
+                assert hashlib.sha256(encoded).hexdigest() == row["version"]
+    rows = data["transactions"]
+    cash = [t for t in rows if t["settlement_kind"] == "cash"]
+    assert [t["category"] for t in cash] == [
+        "rent", "tax", "other_expenses", "cost_reimbursement", "deposit_received",
+    ]
+    assert [t["tax_kind"] for t in cash if t["category"] == "tax"] == ["property_charge"]
+    assert [t["tax_kind"] for t in rows if t["settlement_kind"] == "allocation"] == ["income_tax"]
+    assert [t["type"] for t in rows if t["settlement_kind"] == "deposit_applied"] == ["rent", "deposit_out"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_v13_migration_preserves_historical_fields_without_guessing():
+    from django.db.migrations.executor import MigrationExecutor
+    from rentals.models import LoanCapitalisedFee
+
+    executor = MigrationExecutor(connection)
+    before = [("rentals", "0036_deposit_opening_and_conversion")]
+    after = executor.loader.graph.leaf_nodes("rentals")
+    try:
+        executor.migrate(before)
+        apps = executor.loader.project_state(before).apps
+        user = apps.get_model("rentals", "User").objects.create(username="legacy-owner")
+        owner = apps.get_model("rentals", "Landlord").objects.create(user=user)
+        prop = apps.get_model("rentals", "Property").objects.create(
+            owned_by=owner, name="Flat", location="City", num_bedrooms=1, currency="GBP")
+        loan = apps.get_model("rentals", "Loan").objects.create(
+            property=prop, lender="Bank", currency="GBP", start_date=date(2020, 1, 1))
+        day = date(2021, 1, 1)
+        transactions = apps.get_model("rentals", "Transaction").objects
+        fees = apps.get_model("rentals", "LoanCapitalisedFee").objects
+        transactions.create(property=prop, category="tax", type="expense", date=day,
+                            amount=Decimal("-50"), currency="GBP", comment="Ground rent?")
+        fees.create(property=prop, loan=loan, date=day, amount=Decimal("50"), description="Interest?")
+        tx, fee = transactions.values().get(), fees.values().get()
+        MigrationExecutor(connection).migrate(after)
+        assert Transaction.objects.values().get() == {**tx, "settlement_kind": "unknown", "tax_kind": None}
+        assert LoanCapitalisedFee.objects.values().get() == {**fee, "kind": "unknown", "transaction_id": None}
+        if connection.vendor == "postgresql":
+            # Use the old ORM to exercise the exact INSERTs made by a rolled-back image.
+            legacy_tx = transactions.create(property=prop, category="rent", type="income", date=day,
+                                            amount=Decimal("100"), currency="GBP")
+            legacy_fee = fees.create(property=prop, loan=loan, date=day, amount=Decimal("25"))
+            assert Transaction.objects.get(pk=legacy_tx.pk).settlement_kind == "unknown"
+            assert LoanCapitalisedFee.objects.get(pk=legacy_fee.pk).kind == "unknown"
+    finally:
+        MigrationExecutor(connection).migrate(after)

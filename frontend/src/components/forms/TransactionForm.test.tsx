@@ -164,3 +164,17 @@ it('preserves the loan on edit and resets it with the property currency when swi
   expect(await screen.findByText('Select a loan for this payment')).toBeInTheDocument()
   expect(onSubmit).toHaveBeenCalledTimes(1)
 })
+
+it('edits an allocated tax as a cash property charge', async () => {
+  const onSubmit = vi.fn()
+  render(<TransactionForm mode="edit" properties={properties} tenants={[]} onSubmit={onSubmit}
+    defaultValues={{ ...values, category: 'tax', settlement_kind: 'allocation', tax_kind: 'income_tax' }} />)
+  const user = userEvent.setup()
+  expect(screen.getByLabelText('Settlement')).toHaveValue('allocation')
+  await user.selectOptions(screen.getByLabelText('Settlement'), 'cash')
+  await user.selectOptions(screen.getByLabelText('Tax kind'), 'property_charge')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+    category: 'tax', tax_kind: 'property_charge', settlement_kind: 'cash',
+  }), expect.anything()))
+})

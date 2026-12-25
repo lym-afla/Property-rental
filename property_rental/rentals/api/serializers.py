@@ -112,6 +112,20 @@ class TransactionSerializer(ValidatedModelSerializer):
     # Reverse one-to-one from ``DepositMovement.transaction``: the movement
     # PK, or ``null`` for a transaction not linked to a security deposit.
     deposit_movement = serializers.PrimaryKeyRelatedField(read_only=True, allow_null=True)
+    settlement_override = serializers.SerializerMethodField()
+
+    def get_settlement_override(self, obj):
+        if hasattr(obj, "capitalised_fee"):
+            return "financed"
+        movement = getattr(obj, "deposit_movement", None)
+        if movement and movement.kind == "applied" and movement.amount == obj.amount:
+            return "deposit_applied"
+        return None
+
+    def validate(self, attrs):
+        if "category" in attrs and attrs["category"] != "tax":
+            attrs.setdefault("tax_kind", None)
+        return super().validate(attrs)
 
     class Meta:
         model = Transaction
@@ -121,6 +135,9 @@ class TransactionSerializer(ValidatedModelSerializer):
             "property",
             "tenant",
             "category",
+            "settlement_kind",
+            "settlement_override",
+            "tax_kind",
             "period",
             "currency",
             "amount",
@@ -325,9 +342,16 @@ class LoanCapitalisedFeeFilterSerializer(serializers.Serializer):
 
 
 class LoanCapitalisedFeeSerializer(ValidatedModelSerializer):
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get("request")
+        if request:
+            fields["transaction"].queryset = Transaction.objects.filter(property__owned_by__user=request.user)
+        return fields
+
     class Meta:
         model = LoanCapitalisedFee
-        fields = ["id", "loan", "property", "date", "amount", "description", "created_at", "updated_at"]
+        fields = ["id", "loan", "property", "date", "amount", "description", "kind", "transaction", "created_at", "updated_at"]
         read_only_fields = ["property", "created_at", "updated_at"]
 
 

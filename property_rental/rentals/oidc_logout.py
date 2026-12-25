@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone as datetime_timezone
-from functools import lru_cache
 
 import jwt
 from django.conf import settings
@@ -11,11 +10,11 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import OIDCLogoutReplay, OIDCSession
+from .oidc_keys import get_jwk_client as _get_jwk_client
 
 
 BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 REPLAY_PRUNE_LIMIT = 100
-JWKS_USER_AGENT = "LifeOS-Rent-OIDC/1.0"
 
 
 @dataclass(frozen=True)
@@ -41,16 +40,6 @@ def _nonempty_identifier(
     ):
         raise jwt.InvalidTokenError(f"invalid {name} claim")
     return value
-
-
-@lru_cache(maxsize=8)
-def _get_jwk_client(endpoint: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(
-        endpoint,
-        lifespan=300,
-        timeout=5,
-        headers={"User-Agent": JWKS_USER_AGENT},
-    )
 
 
 def validate_logout_token(raw_token: str, now: datetime | None = None) -> LogoutClaims:

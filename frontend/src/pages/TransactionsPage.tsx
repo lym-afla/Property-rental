@@ -356,11 +356,15 @@ export function TransactionsPage() {
             properties={propertiesQuery.data ?? []}
             tenants={tenantsQuery.data ?? []}
             mode="edit"
+            settlementOverride={editTarget.settlement_override}
+            partialDeposit={!!editTarget.deposit_movement && !editTarget.settlement_override}
             defaultValues={{
               date: editTarget.date,
               property: editTarget.property,
               tenant: editTarget.tenant,
               loan: editTarget.loan ?? null,
+              settlement_kind: editTarget.settlement_kind ?? 'unknown',
+              tax_kind: editTarget.tax_kind ?? null,
               category: editTarget.category as
                 | (typeof TRANSACTION_CATEGORY_OPTIONS)[number]
                 | undefined,
@@ -464,11 +468,15 @@ export function TransactionsPage() {
               properties={propertiesQuery.data ?? []}
               tenants={tenantsQuery.data ?? []}
               mode="edit"
+              settlementOverride={editTarget.settlement_override}
+              partialDeposit={!!editTarget.deposit_movement && !editTarget.settlement_override}
               defaultValues={{
                 date: editTarget.date,
                 property: editTarget.property,
                 tenant: editTarget.tenant,
-              loan: editTarget.loan ?? null,
+                loan: editTarget.loan ?? null,
+                settlement_kind: editTarget.settlement_kind ?? 'unknown',
+                tax_kind: editTarget.tax_kind ?? null,
                 category: editTarget.category as
                   | (typeof TRANSACTION_CATEGORY_OPTIONS)[number]
                   | undefined,
