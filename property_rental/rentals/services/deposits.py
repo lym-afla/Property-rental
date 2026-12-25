@@ -9,6 +9,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.db import transaction as db_transaction
+from django.utils import timezone
 
 from rentals.constants import DEPOSIT_APPLICATION_CATEGORIES
 from rentals.financial_semantics import deposit_signed_amount
@@ -138,7 +139,7 @@ def convert_transaction(tenant, transaction):
     )
     movement.converted_from = {
         "id": tx.pk, "tenant": tx.tenant_id, "property": tx.property_id,
-        "category": tx.category, "period": tx.period, "date": tx.date.isoformat(),
+        "category": tx.category, "settlement_kind": tx.settlement_kind, "period": tx.period, "date": tx.date.isoformat(),
         "currency": tx.currency, "amount": str(tx.amount), "comment": tx.comment,
         "created_at": tx.created_at.isoformat(), "updated_at": tx.updated_at.isoformat(),
     }
@@ -180,6 +181,8 @@ def update_movement(movement, **fields):
             tx.save()
             candidate.transaction = tx
         candidate.save()
+        if current.transaction_id and current.transaction_id != candidate.transaction_id:
+            Transaction.objects.filter(pk=current.transaction_id).update(updated_at=timezone.now())
 
         for name in fields:
             setattr(movement, name, getattr(candidate, name))
@@ -193,6 +196,8 @@ def delete_movement(movement):
         current = DepositMovement.objects.select_related("transaction").get(pk=movement.pk)
         _check_no_overdraw(list(tenant.deposit_movements.exclude(pk=current.pk)))
         tx = current.transaction if current.owns_transaction else None
+        if current.transaction_id and not current.owns_transaction:
+            Transaction.objects.filter(pk=current.transaction_id).update(updated_at=timezone.now())
         current.delete()
         if tx is not None:
             tx.delete()

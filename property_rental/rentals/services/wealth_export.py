@@ -1,19 +1,27 @@
-"""Read-only adapter from Rent's ledger to the Wealth v1.1 contract."""
+"""Read-only adapter from Rent's ledger to the versioned Wealth contract."""
 import hashlib
 import json
 import re
 from collections import defaultdict
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
+from django.db import connection, transaction
 from django.utils import timezone
 
 from rentals.constants import TRANSACTION_CATEGORIES
 from rentals.financial_semantics import deposit_signed_amount
-from rentals.models import DepositMovement, OIDCIdentity, Property
+from rentals.models import DepositMovement, LoanCapitalisedFee, OIDCIdentity, Property, Transaction
+
+VERSIONS = ("v1", "v1.1", "v1.2", "v1.3")
 
 
 class WealthExportError(ValueError):
-    """Source data cannot be faithfully represented in Wealth v1.1."""
+    """Source data cannot be faithfully represented in the selected Wealth contract."""
+
+
+class WealthIdentityError(WealthExportError):
+    """The requested subject does not resolve to the authorised owner."""
 
 
 def _amount(value, context):
@@ -74,24 +82,97 @@ def _observations(prop):
     return facts, sources
 
 
-def build_wealth_export(*, subject, issuer=None, as_of=None):
-    """Export all stored history and property-level snapshots at ``as_of``."""
+def _classification(category, settlement, **links):
+    return {
+        "category": category, "settlement_kind": settlement, "tax_kind": None,
+        "financing_loan_id": None, "capitalised_fee_id": None, "deposit_id": None,
+        "components": [], **links,
+    }
+
+
+def _fees(prop, loan_ids, transactions, payload):
+    linked = {}
+    for fee in prop.loan_capitalised_fees.select_related("loan").order_by("date", "pk"):
+        if str(fee.loan_id) not in loan_ids or fee.kind not in dict(LoanCapitalisedFee.KINDS):
+            raise WealthExportError(f"Capitalised fee {fee.pk}: invalid loan or kind")
+        identifier = f"capitalised_fee:{fee.pk}"
+        if fee.transaction_id:
+            try:
+                fee.validate_link(transactions[fee.transaction_id])
+            except (KeyError, ValidationError) as error:
+                raise WealthExportError(f"Capitalised fee {fee.pk}: invalid transaction") from error
+            linked[fee.transaction_id] = fee
+        payload["capitalised_fees"].append(_fact(
+            identifier, fee.updated_at, property_id=str(prop.pk), loan_id=str(fee.loan_id),
+            date=fee.date.isoformat(), amount=_amount(fee.amount, identifier), currency=fee.loan.currency,
+            description=fee.description, kind=fee.kind,
+            transaction_id=f"transaction:{fee.transaction_id}" if fee.transaction_id else None,
+        ))
+    return linked
+
+
+def _transaction_details(tx, fee, application):
+    if (tx.settlement_kind not in dict(Transaction.SETTLEMENT_KINDS)
+            or (tx.tax_kind and (tx.category != "tax" or tx.tax_kind not in dict(Transaction.TAX_KINDS)))):
+        raise WealthExportError(f"Transaction {tx.pk}: invalid classification")
+    details = _classification(tx.category, tx.settlement_kind)
+    if tx.category == "tax":
+        details["tax_kind"] = tx.tax_kind or "unknown"
+    if fee:
+        details.update(settlement_kind="financed", financing_loan_id=str(fee.loan_id),
+                       capitalised_fee_id=f"capitalised_fee:{fee.pk}")
+    if application:
+        details["deposit_id"] = f"deposit:{application.pk}"
+        details["settlement_kind"] = "deposit_applied"
+        if application.amount < tx.amount:
+            # The original ID and total remain informational. Only book the components.
+            details["settlement_kind"] = "unknown"
+            details["components"] = [
+                {"id": f"transaction:{tx.pk}:deposit", "amount": format(application.amount, "f"),
+                 "settlement_kind": "deposit_applied", "deposit_id": details["deposit_id"]},
+                {"id": f"transaction:{tx.pk}:remainder", "amount": format(tx.amount - application.amount, "f"),
+                 "settlement_kind": tx.settlement_kind, "deposit_id": None},
+            ]
+    return details
+
+
+def build_wealth_export(*, subject, issuer=None, as_of=None, version="v1.1", owner_id=None):
+    """Read one complete snapshot, retaining the original command default."""
+    if version not in VERSIONS:
+        raise WealthExportError("Unsupported Wealth export version")
+    if version == "v1.3" and not connection.in_atomic_block:
+        with transaction.atomic():
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            return _snapshot(subject, issuer, as_of, version, owner_id)
+    return _snapshot(subject, issuer, as_of, version, owner_id)
+
+
+def _snapshot(subject, issuer, as_of, version, owner_id):
     identities = OIDCIdentity.objects.filter(subject=subject)
     if issuer is not None:
         identities = identities.filter(issuer=issuer)
+    if owner_id is not None:
+        # Recheck the request's owner binding inside the financial snapshot.
+        identities = identities.filter(user_id=owner_id, user__is_active=True)
     identities = list(identities.select_related("user"))
     if len(identities) != 1:
-        raise WealthExportError("OIDC subject must identify exactly one user; supply --issuer if ambiguous")
+        raise WealthIdentityError("OIDC subject must identify exactly one user; supply --issuer if ambiguous")
     as_of = as_of or timezone.localdate()
     payload = {
-        "source": "rent", "version": "v1.1", "subject_id": subject,
+        "source": "rent", "version": version, "subject_id": subject,
         "generated_at": timezone.now().isoformat(), "properties": [], "loans": [],
         "capital_observations": [], "transactions": [], "arrears": [], "deposits": [],
     }
+    extended = version == "v1.3"
+    if extended:
+        payload["capitalised_fees"] = []
     properties = Property.objects.filter(owned_by__user_id=identities[0].user_id).order_by("pk")
+    currency_pattern = r"[A-Z]{3,5}" if version in ("v1.2", "v1.3") else r"[A-Z]{3}"
     for prop in properties:
-        if not prop.currency or not re.fullmatch(r"[A-Z]{3}", prop.currency):
-            raise WealthExportError(f"Property {prop.pk}: currency must be three uppercase letters")
+        if not prop.currency or not re.fullmatch(currency_pattern, prop.currency):
+            raise WealthExportError(f"Property {prop.pk}: invalid currency for {version}")
         observations, capital_rows = _observations(prop)
         payload["capital_observations"].extend(observations)
         loans = list(prop.loans.order_by("pk"))
@@ -111,7 +192,10 @@ def build_wealth_export(*, subject, issuer=None, as_of=None):
             debt_balance=latest["debt_balance"], lender=lender,
         ))
         transactions = list(prop.transactions.order_by("date", "pk"))
-        transaction_ids = {tx.pk for tx in transactions}
+        movements = list(DepositMovement.objects.filter(tenant__property=prop).select_related("transaction").order_by("date", "pk"))
+        transactions_by_id = {tx.pk: tx for tx in transactions}
+        applications = {m.transaction_id: m for m in movements if m.kind == "applied"}
+        fees = _fees(prop, loan_ids, transactions_by_id, payload) if extended else {}
         for tx in transactions:
             if tx.currency != prop.currency:
                 raise WealthExportError(f"Transaction {tx.pk}: currency must match property currency")
@@ -126,16 +210,23 @@ def build_wealth_export(*, subject, issuer=None, as_of=None):
                 if loan not in loan_ids:
                     raise WealthExportError(f"Transaction {tx.pk}: loan must belong to its property")
             amount = abs(tx.amount) if kind == "cost" else tx.amount
+            details = {} if version == "v1" else {"loan_id": loan}
+            if version == "v1" and kind == "cost_reimbursement":
+                raise WealthExportError("Cost reimbursements require Wealth v1.1 or later")
+            updated = tx.updated_at
+            if extended:
+                fee, application = fees.get(tx.pk), applications.get(tx.pk)
+                details.update(_transaction_details(tx, fee, application))
+                updated = _latest_timestamp(*(row for row in (tx, fee, application) if row))
             payload["transactions"].append(_fact(
-                f"transaction:{tx.pk}", tx.updated_at, property_id=str(prop.pk), date=tx.date.isoformat(),
-                amount=_amount(amount, f"Transaction {tx.pk}"), currency=tx.currency, type=kind, loan_id=loan,
+                f"transaction:{tx.pk}", updated, property_id=str(prop.pk), date=tx.date.isoformat(),
+                amount=_amount(amount, f"Transaction {tx.pk}"), currency=tx.currency, type=kind, **details,
             ))
         tenants = list(prop.tenants.order_by("pk"))
         lease_rows = [row for tenant in tenants for row in tenant.rent_history.all()]
         for row in lease_rows:
             if row.currency != prop.currency:
                 raise WealthExportError(f"Property {prop.pk}: lease rent currency must match property currency")
-        movements = list(DepositMovement.objects.filter(tenant__property=prop).select_related("transaction").order_by("date", "pk"))
         held = Decimal("0")
         opening_dates = {m.date for m in movements if m.kind == "opening" and m.date < as_of}
         for movement in movements:
@@ -146,7 +237,7 @@ def build_wealth_export(*, subject, issuer=None, as_of=None):
             amount = _amount(movement.amount, f"Deposit movement {movement.pk}")
             if movement.kind == "applied":
                 linked = movement.transaction
-                if (linked is None or linked.pk not in transaction_ids or linked.tenant_id != movement.tenant_id
+                if (linked is None or linked.pk not in transactions_by_id or linked.tenant_id != movement.tenant_id
                         or linked.category != movement.applied_to or linked.date != movement.date
                         or linked.currency != movement.currency or linked.amount < movement.amount):
                     raise WealthExportError(f"Deposit movement {movement.pk}: invalid applied transaction")
@@ -157,10 +248,14 @@ def build_wealth_export(*, subject, issuer=None, as_of=None):
             identifier = f"deposit:{movement.pk}"
             if movement.converted_from:
                 identifier = f"transaction:{movement.converted_from['id']}"
+            details = {} if version == "v1" else {"loan_id": None}
+            if extended:
+                settlement = "deposit_applied" if movement.kind == "applied" else "cash"
+                details.update(_classification(f"deposit_{movement.kind}", settlement, deposit_id=identifier))
             payload["transactions"].append(_fact(
                 identifier, movement.updated_at, property_id=str(prop.pk), date=movement.date.isoformat(),
                 amount=amount, currency=movement.currency,
-                type="deposit_in" if movement.kind == "received" else "deposit_out", loan_id=None,
+                type="deposit_in" if movement.kind == "received" else "deposit_out", **details,
             ))
         # Wealth observations are property-wide end-of-day balances. Include
         # other tenants and same-day cash movements exactly once.
@@ -178,4 +273,6 @@ def build_wealth_export(*, subject, issuer=None, as_of=None):
                 f"{collection}:{prop.pk}:{as_of.isoformat()}", _latest_timestamp(*dependencies),
                 property_id=str(prop.pk), as_of=as_of.isoformat(), amount=_amount(balance, collection),
             ))
+    if version == "v1":
+        del payload["capital_observations"], payload["loans"]
     return payload

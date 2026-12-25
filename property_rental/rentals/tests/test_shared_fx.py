@@ -390,7 +390,7 @@ def test_native_save_and_sqlite_import_do_not_use_network(tmp_path, monkeypatch,
     FX.objects.create(date=date(2026, 1, 5), from_currency='EUR', to_currency='USD', rate=Decimal('2'))
     row.refresh_from_db()
     original_hash = business_hash(row)
-    assert original_hash == 'd7c584d464adccf4348fb46e8cb087ba7476e33217c51bb45ecf66a9b73c4b04'
+    assert original_hash == 'c75e6a60ddb1735d4f4320d4eb7f604d5a24c159574406852a574db196351ad8'
     source = tmp_path / 'source.sqlite3'
     _write_source_sqlite(source)
     _clear_destination_rows()
@@ -400,7 +400,7 @@ def test_native_save_and_sqlite_import_do_not_use_network(tmp_path, monkeypatch,
     call_command('export_fx_comparison', output=str(output))
     import json
     assert any(record['kind'] == 'transaction' and record['business_hash'] == original_hash for record in json.loads(output.read_text())['records'])
-    assert business_hash(Transaction.objects.get(pk=row.pk)) == 'd7c584d464adccf4348fb46e8cb087ba7476e33217c51bb45ecf66a9b73c4b04'
+    assert business_hash(Transaction.objects.get(pk=row.pk)) == 'c75e6a60ddb1735d4f4320d4eb7f604d5a24c159574406852a574db196351ad8'
     assert FXAnchor.objects.count() == 0
     assert FX.objects.count() == (1 if backend == 'legacy' else 0)
 

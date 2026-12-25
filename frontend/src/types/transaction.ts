@@ -8,6 +8,9 @@ export type Transaction = {
   tenant: number | null
   date: string
   category: string
+  settlement_override?: 'deposit_applied' | 'financed' | null
+  settlement_kind?: 'cash' | 'allocation' | 'financed' | 'deposit_applied' | 'other_noncash' | 'unknown'
+  tax_kind?: 'income_tax' | 'property_charge' | 'unknown' | null
   period: string
   currency: string
   amount: string  // Decimal as string

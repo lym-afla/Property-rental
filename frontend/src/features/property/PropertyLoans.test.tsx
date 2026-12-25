@@ -45,7 +45,7 @@ it('records a capitalised fee separately from payments and includes it in balanc
     }])),
     http.post('/api/v1/loan-capitalised-fees/', async ({ request }) => {
       const body = await request.json() as Omit<typeof fees[number], 'id'>
-      expect(body).toEqual({ loan: 9, date: '2025-04-01', amount: '999', description: 'Product switch fee' })
+      expect(body).toEqual({ loan: 9, kind: 'fee', transaction: null, date: '2025-04-01', amount: '999', description: 'Product switch fee' })
       fees = [{ ...body, id: 3 }]
       return HttpResponse.json(fees[0], { status: 201 })
     }),

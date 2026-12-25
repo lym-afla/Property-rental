@@ -50,6 +50,16 @@ OIDC_RP_SIGN_ALGO = "RS256"
 OIDC_STORE_ACCESS_TOKEN = False
 OIDC_STORE_ID_TOKEN = False
 OIDC_AUTHORIZATION_MAX_AGE = 300
+# Separate, opt-in machine grant. OIDC_ISSUER remains the owner identity namespace.
+WEALTH_EXPORT_ISSUER = os.environ.get("WEALTH_EXPORT_ISSUER", "").strip()
+WEALTH_EXPORT_AUDIENCE = os.environ.get("WEALTH_EXPORT_AUDIENCE", "").strip()
+WEALTH_EXPORT_CLIENT_ID = os.environ.get("WEALTH_EXPORT_CLIENT_ID", WEALTH_EXPORT_AUDIENCE).strip()
+WEALTH_EXPORT_SERVICE_SUBJECT = os.environ.get("WEALTH_EXPORT_SERVICE_SUBJECT", "").strip()
+WEALTH_EXPORT_ALLOWED_SUBJECTS = frozenset(
+    value.strip() for value in os.environ.get("WEALTH_EXPORT_ALLOWED_SUBJECTS", "").split(",")
+    if value.strip()
+)
+
 LOCAL_PASSWORD_AUTH_ENABLED = True
 LIFE_OS_PROFILE_URL = None
 

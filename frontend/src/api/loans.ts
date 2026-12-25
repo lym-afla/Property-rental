@@ -45,14 +45,20 @@ export function useSaveLoanCapitalisedFee() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, ...data }: LoanCapitalisedFeeInput) => apiFetch<LoanCapitalisedFee>(id ? `/loan-capitalised-fees/${id}/` : '/loan-capitalised-fees/', { method: id ? 'PATCH' : 'POST', body: data }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['loans'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['transactions'] })
+      return qc.invalidateQueries({ queryKey: ['loans'] })
+    },
   })
 }
 export function useDeleteLoanCapitalisedFee() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => apiFetch<void>(`/loan-capitalised-fees/${id}/`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['loans'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['transactions'] })
+      return qc.invalidateQueries({ queryKey: ['loans'] })
+    },
   })
 }
 

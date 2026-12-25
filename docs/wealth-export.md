@@ -1,21 +1,90 @@
 # Exporting Rent history to Wealth
 
-## Delivery status — 2026-11-14
+## Wealth v1.3 for review
 
-Rent 2.3.0 is deployed at https://rent.linik.ru/ through the Life OS app-release process.
-The implementation was merged in [PR #9](https://github.com/lym-afla/Property-rental/pull/9)
-as `b09424397883b83f574dc84ac1e6fccfab74bfd4`, tagged `v2.3.0`.
-Migrations `0029_depositmovement_created_at_and_more` and `0030_backfill_loans` are applied.
-The migration created a placeholder loan. Its lender has since been filled in from the owner’s mortgage offer.
+[Complete synthetic JSON snapshot](wealth-v1.3.example.json) · [Running the export](#running-the-export)
 
-Wealth v1.1 is now on Wealth's `main` at `e5a91c3`. On 2026-11-14, all 10 Rent export
-tests passed, and their generated loan/history/payment fixture passed that main-branch parser.
-This verifies format compatibility using synthetic data. A production export and Wealth import
-have not been performed, and the dedicated production read-only role has not been provisioned by this work.
+The existing command still defaults to v1.1. Select the new contract explicitly after applying migration 0037 in a review environment. Confirm the schema with Wealth before switching the hourly consumer. This change does not schedule an import or switch any consumers.
 
-The owner confirmed version 2.3.0 and the Loans tab are visible. Final operator acceptance remains open
-following questions about the lender placeholder and historical balance warnings, explained below.
-Implementation and deployment are complete. Mortgage-history reconstruction is underway; transferring production data to Wealth remains follow-up work.
+```sh
+uv run python property_rental/manage.py export_wealth --export-version v1.3 --subject '<authentik sub>' --out /secure/path/rent.json
+```
+
+**Download** the same JSON with a signed-in Rent session using `GET /api/v1/wealth-export/v1.3/`. The server uses the session user's OIDC issuer and subject. Query parameters cannot change ownership. The response is a private, uncached JSON attachment covering the full history with today's snapshots. Missing identity or authentication prevents download. Invalid versions and invalid source data return HTTP 400. The CLI additionally supports historical snapshot dates.
+
+| Version | Contents |
+| --- | --- |
+| v1 | Properties, transactions, arrears and deposit balances. No loan fields. A reimbursement requires v1.1 or later and stops a v1 export. |
+| v1.1 | Existing default with continuous loans, capital observations and reimbursements. |
+| v1.2 | v1.1 shape with three to five uppercase currency letters. |
+| v1.3 | v1.2 plus transaction classifications, settlement components and `capitalised_fees`. |
+
+### Authentik service access
+
+Wealth obtains an access token from its dedicated [Authentik machine-to-machine provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/machine_to_machine/) using the client credentials grant. Keep the service credentials in Wealth. Rent only needs public verification settings and an explicit grant. The existing browser session flow continues to use the signed-in owner's identity without either header.
+
+```http
+GET /api/v1/wealth-export/v1.3/ HTTP/1.1
+Accept: application/json
+Authorization: Bearer <Authentik access token>
+X-Subject-Id: <Rent owner's OIDC subject>
+```
+
+Set these environment variables on Rent for one Wealth service account. Machine access is disabled by default.
+
+| Setting | Required value |
+| --- | --- |
+| `WEALTH_EXPORT_ISSUER` | Exact HTTPS issuer of the dedicated Authentik provider, including the trailing slash if present in `iss`. Rent fetches signing keys at `<issuer>/jwks/`. |
+| `WEALTH_EXPORT_AUDIENCE` | Audience expected in the access token's `aud`. Use the same value as Wealth's `RENT_AUDIENCE`. |
+| `WEALTH_EXPORT_CLIENT_ID` | Wealth's Rent client ID, checked against `azp`. Defaults to the expected audience. |
+| `WEALTH_EXPORT_SERVICE_SUBJECT` | Exact immutable `sub` of the Wealth service account at that issuer. |
+| `WEALTH_EXPORT_ALLOWED_SUBJECTS` | Comma-separated list of exact owner subject IDs granted to this service. An empty list grants no access. There are no wildcard grants. |
+| `OIDC_ISSUER` | Existing Rent login issuer. Each owner must have a linked, active Rent user under this issuer. |
+
+Rent verifies the RS256 signature, issuer, audience, issued-at time, expiry and any not-before time. The token must contain the [Authentik access-token fields](https://github.com/goauthentik/authentik/blob/main/authentik/providers/oauth2/id_token.py) `azp` and string `scope`. The service subject and owner subject are separate. A service grant applies only to the complete v1.3 snapshot. It creates no login session and confers no CRUD access.
+
+* HTTP 401 with `WWW-Authenticate: Bearer` indicates missing or invalid authentication, including an incorrect audience. A supplied invalid token cannot fall back to a browser cookie.
+* HTTP 403 covers a different service account, a missing or unauthorised owner, an inactive or unlinked owner, a legacy version requested by a service, or a browser attempting subject selection.
+* HTTP 200 returns the same private JSON attachment as a browser download. Treat the response as financial data. Keep bearer tokens out of logs.
+
+### Transaction classifications
+
+Edit **Transactions → Edit transaction** or send a partial update to `PATCH /api/v1/transactions/{id}/`. For example, an income tax expense included in a larger payment uses the following body.
+
+```json
+{"category":"tax","tax_kind":"income_tax","settlement_kind":"allocation"}
+```
+
+For a separate ground rent debit use `{"category":"tax","tax_kind":"property_charge","settlement_kind":"cash"}`. The amount and ID stay unchanged. No external payment ID is required.
+
+* `category` is the Rent code. Current values are `rent`, `tax`, `capex`, `management`, `electricity`, `utilities`, `internet`, `cost_reimbursement`, `loan_interest`, `loan_principal` and `other_expenses`. Deposit movements use `deposit_received`, `deposit_returned` and `deposit_applied`. The existing `type` still describes the accounting role.
+* `tax_kind` is `income_tax`, `property_charge` or `unknown` for tax rows and null otherwise. Unclassified tax stays unknown. No descriptions, dates or amounts are used to guess classifications.
+* `settlement_kind` is editable. The API defaults omitted values on creation to `unknown`. The new transaction form initially selects cash. Existing records keep their amounts, dates and IDs. Rent's accounting reports retain their existing calculation rules.
+
+| Settlement | How to import |
+| --- | --- |
+| `cash` | Book one actual receipt or payment. |
+| `allocation` | Attribute part of a larger payment. No additional bank entry. |
+| `financed` | Funded through borrowing. No new bank entry. |
+| `deposit_applied` | Release a previously held deposit against rent or reimbursement. Neither leg moves cash. |
+| `other_noncash` | Account for the event without a bank entry. |
+| `unknown` | Review before treating as cash. |
+
+Explicit ledger links take precedence over manual labels. The transaction editing API shows this in read-only `settlement_override`. Correct a linked application or fee at its source. A manual settlement label alone creates no deposit movement, loan or fee.
+
+`deposit_id` identifies the deposit movement fact or is null. A full application and the corresponding `deposit_out` share that ID. A separate reimbursement keeps its own classification. A partial application has a nonempty `components` array. **Book only the components when present.** The parent amount is informational. Component IDs end in `:deposit` and `:remainder`, amounts sum to the original decimal total, and each component has its own settlement and nullable deposit ID. Other fields come from the parent. The editable settlement applies to the remainder. For unsplit transactions `components` is empty.
+
+### Capitalised fees
+
+Under **Loans → Capitalised fees**, select the kind and optionally link an expense. The owner-scoped `/api/v1/loan-capitalised-fees/` create and update endpoints accept `kind` (`fee`, `interest` or `unknown`) and `transaction` (numeric Rent transaction ID or null). Existing rows start as unknown. A link must be unique and match the property, currency and absolute amount. Choose a financed or unclassified expense. Interest links to a loan interest transaction. Unlink before deleting the transaction.
+
+Each item in `capitalised_fees` contains `id` (`capitalised_fee:<pk>`), `property_id`, `loan_id`, ISO `date`, decimal string `amount`, loan `currency`, `description`, `kind`, nullable `transaction_id`, `version` and `updated_at`. **Descriptions are exported verbatim.** Keep private account information out of that field.
+
+The linked transaction carries `capitalised_fee_id` and `financing_loan_id`, both null without a link. Its original `loan_id` can differ when a replacement loan pays interest on an earlier one. Count the linked pair once. An unlinked fee records debt added without a bank payment. Keep principal repayments and observed debt balances separate. Do not add a fee again to an observed closing balance.
+
+### Hourly synchronisation
+
+Read one complete file per refresh. v1.3 uses a consistent database snapshot and the command replaces the destination atomically. Compare facts by source, subject, collection and stable string ID. The SHA-256 `version` covers the ID and every exported business field, including category, tax kind, settlement, components and links. Timestamps are excluded. Compare versions even if amounts and dates match. On a successful complete refresh, reconcile missing IDs as removals within that subject's snapshot. There are no tombstones. Keep the last accepted snapshot if validation or delivery fails.
 
 ## Running the export
 
@@ -27,7 +96,7 @@ uv run python property_rental/manage.py export_wealth --out /secure/path/rent.js
 
 The subject must match an existing `OIDCIdentity`. Add `--issuer '<issuer URL>'` when the same subject occurs under multiple issuers. Ownership is resolved through that identity; there is no fallback to usernames or emails. Only that user's owned properties and their financial records are included. Tenant names, contacts, transaction comments, loan account references and addresses are omitted.
 
-The file uses Wealth v1.1 and contains all stored transactions, loans and dated capital history. `--as-of YYYY-MM-DD` selects the arrears and deposit snapshot date (default: today); it does not trim stored history. Arrears use Rent's existing rent schedule and grace rules, summing each tenant's positive amount owed; tenant credits do not cancel another tenant's arrears. Snapshot facts have property/date IDs. Each fact has a SHA-256 content version, excluding timestamps, and an actual source `updated_at` (maximum contributing row timestamp for derived facts). Changing only timestamps leaves the content version unchanged. Historical rows receive migration-time timestamps; earlier modification times cannot be recovered.
+The default file uses Wealth v1.1 and contains all stored transactions, loans and dated capital history. `--as-of YYYY-MM-DD` selects the arrears and deposit snapshot date (default: today); it does not trim stored history. Arrears use Rent's existing rent schedule and grace rules, summing each tenant's positive amount owed; tenant credits do not cancel another tenant's arrears. Snapshot facts have property/date IDs. Each fact has a SHA-256 content version, excluding timestamps, and an actual source `updated_at` (maximum contributing row timestamp for derived facts). Changing only timestamps leaves the content version unchanged. Historical rows receive migration-time timestamps; earlier modification times cannot be recovered.
 
 Valuation and debt observations can be recorded independently. The export carries each known field forward from its last observation, without interpolation or backward filling. The first observation must establish both value and debt explicitly, including a recorded zero for a debt-free property. Complementary rows on the same date form one snapshot because Wealth allows only one snapshot per property/date. Conflicting same-date balances, multiple simultaneous loan balances, missing observations, unknown initial values/debts and currency mismatches stop the export with an error before replacing the output. Supply the missing facts in Rent rather than guessing. Wealth v1.1 cannot represent several concurrent loan balances for a property on the same date; those require a contract extension. Property compatibility fields match the last exported observation.
 
@@ -61,15 +130,15 @@ ALTER ROLE rent_readonly SET default_transaction_read_only = on;
 
 Configure the normal production database settings with this read-only role using the deployment's secret configuration and run only `export_wealth`, not migrations. No table/sequence write privileges are required. Export tests wrap database execution and reject every statement other than `SELECT`. The output is a financial file: place it in a directory with appropriate access restrictions.
 
-## Parser validation
+## Legacy parser validation
 
-Wealth v1.1 is available on its main branch. Validate each export from `/home/yl/code/Wealth-statements/backend`:
+The local Wealth parser accepts Rent v1, v1.1 and v1.2. Validate a legacy export from `/home/yl/code/Wealth-statements/backend`:
 
 ```sh
 uv run python -c "from pathlib import Path; from wealth.connectors.files import parse_file; parse_file('rent', Path('/secure/path/rent.json').read_bytes()); print('ok')"
 ```
 
-This reads the file through Wealth's strict schema and reference checks. It does not import data or modify Wealth. Parser availability in a local feature checkout alone does not establish that v1.1 has been merged to main.
+This reads the file through Wealth's strict schema and reference checks. It does not import data or modify Wealth. Review v1.3 with Wealth before enabling the new schema.
 
 ## Recording mortgage history
 
@@ -103,3 +172,20 @@ uv run python property_rental/manage.py import_loan_payments --loan <id> --file 
 The importer validates every row before writing, saves the file atomically, and rejects duplicate payment components.
 If a matching component already exists, review the ledger before importing. This command requires write access;
 `export_wealth` works with the read-only role above.
+
+## Historical v1.1 delivery status — 2026-11-14
+
+Rent 2.3.0 is deployed at https://rent.linik.ru/ through the Life OS app-release process.
+The implementation was merged in [PR #9](https://github.com/lym-afla/Property-rental/pull/9)
+as `b09424397883b83f574dc84ac1e6fccfab74bfd4`, tagged `v2.3.0`.
+Migrations `0029_depositmovement_created_at_and_more` and `0030_backfill_loans` are applied.
+The migration created a placeholder loan. Its lender has since been filled in from the owner’s mortgage offer.
+
+Wealth v1.1 is now on Wealth's `main` at `e5a91c3`. On 2026-11-14, all 10 Rent export
+tests passed, and their generated loan/history/payment fixture passed that main-branch parser.
+This verifies format compatibility using synthetic data. A production export and Wealth import
+have not been performed, and the dedicated production read-only role has not been provisioned by this work.
+
+The owner confirmed version 2.3.0 and the Loans tab are visible. Final operator acceptance remains open
+following questions about the lender placeholder and historical balance warnings, explained below.
+Implementation and deployment are complete. Mortgage-history reconstruction is underway; transferring production data to Wealth remains follow-up work.

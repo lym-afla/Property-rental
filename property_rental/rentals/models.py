@@ -300,6 +300,11 @@ class LoanProduct(TimestampedModel):
 
 
 class LoanCapitalisedFee(TimestampedModel):
+    KINDS = (("fee", "Fee"), ("interest", "Interest"), ("unknown", "Unknown"))
+    kind = models.CharField(max_length=10, choices=KINDS, default="unknown")
+    transaction = models.OneToOneField(
+        "Transaction", null=True, blank=True, on_delete=models.RESTRICT, related_name="capitalised_fee",
+    )
     loan = models.ForeignKey(Loan, on_delete=models.RESTRICT, related_name="capitalised_fees")
     # Property deletion removes all loan history together; direct loan deletion is restricted.
     property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name="loan_capitalised_fees", editable=False)
@@ -309,6 +314,19 @@ class LoanCapitalisedFee(TimestampedModel):
 
     class Meta:
         constraints = [models.CheckConstraint(check=Q(amount__gt=0), name="loan_capitalised_fee_positive")]
+
+    def validate_link(self, tx):
+        if (tx.property_id != self.loan.property_id or tx.currency != self.loan.currency
+                or tx.amount is None or abs(tx.amount) != self.amount
+                or tx.category in ("rent", "cost_reimbursement", "loan_principal")
+                or tx.settlement_kind not in ("unknown", "financed")
+                or (self.kind == "interest" and tx.category != "loan_interest")
+                or (self.kind == "fee" and tx.category == "loan_interest")):
+            raise ValidationError({"transaction": "Choose a matching financed expense on this property."})
+
+    def clean(self):
+        if self.transaction_id and self.loan_id:
+            self.validate_link(self.transaction)
 
     def save(self, *args, **kwargs):
         self.property_id = self.loan.property_id
@@ -477,6 +495,13 @@ class Lease_rent(TimestampedModel):
     rent = models.DecimalField(max_digits=10, decimal_places=2)
     
 class Transaction(TimestampedModel):
+    SETTLEMENT_KINDS = (
+        ("cash", "Cash"), ("allocation", "Allocation"), ("financed", "Financed"),
+        ("deposit_applied", "Deposit applied"), ("other_noncash", "Other noncash"), ("unknown", "Unknown"),
+    )
+    TAX_KINDS = (("income_tax", "Income tax"), ("property_charge", "Property charge"), ("unknown", "Unknown"))
+    settlement_kind = models.CharField(max_length=20, choices=SETTLEMENT_KINDS, default="unknown")
+    tax_kind = models.CharField(max_length=20, choices=TAX_KINDS, blank=True, null=True)
     loan = models.ForeignKey(Loan, null=True, blank=True, on_delete=models.RESTRICT, related_name='transactions')
     date = models.DateField(default=timezone.now)
     property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name='transactions')
@@ -496,6 +521,10 @@ class Transaction(TimestampedModel):
     comment = models.TextField(max_length=250, blank=True, null=True)
     
     def clean(self):
+        if self.tax_kind and self.category != "tax":
+            raise ValidationError({"tax_kind": "Only tax transactions have a tax kind."})
+        if self.pk and hasattr(self, "capitalised_fee"):
+            self.capitalised_fee.validate_link(self)
         is_payment = self.category in ("loan_interest", "loan_principal")
         if is_payment and not self.loan_id:
             raise ValidationError({"loan": "A loan is required for interest and principal."})

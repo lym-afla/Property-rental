@@ -44,7 +44,7 @@ def read_source(source: Path):
             actual = [row[1] for row in db.execute(f'PRAGMA table_info("{table}")')]
             optional = {
                 field.column for field in model._meta.concrete_fields
-                if field.name in {"created_at", "updated_at", "loan"}
+                if field.name in {"created_at", "updated_at", "loan", "tax_kind", "settlement_kind"}
             }
             missing = sorted(set(expected) - set(actual) - optional)
             if missing:
@@ -57,6 +57,10 @@ def read_source(source: Path):
             result[model] = [dict(row) for row in db.execute(
                 f'SELECT {selected} FROM "{table}" ORDER BY "{model._meta.pk.column}"'
             )]
+            if model is Transaction:
+                for row in result[model]:
+                    row.setdefault("settlement_kind", "unknown")
+                    row.setdefault("tax_kind", None)
             if "loan_id" in expected and "loan_id" not in actual:
                 for row in result[model]:
                     row["loan_id"] = None
